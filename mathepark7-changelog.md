@@ -67,7 +67,10 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - Trade-off: PAL wächst auf 84 Einträge; Einmal-Werte bleiben Roh-Hex ( weitere Tokens
   brächten keinen Wartungsgewinn).
 
-## Runde 13 – kompletter Rest-Long-Tail als Tier-3 – 19.12.2026
+## Runde 13 – kompletter Rest-Long-Tail als Tier-3 – 19.12.2026 — **gemerged via PR #4** (Merge-Commit `3933527`, main)
+
+- Branch `vibe/material-tokens-runde13` (28e45ee) gemerged nach Diff-Sanity (0/0) + Suite (grün);
+  Branch danach gelöscht.
 
 - Datei: `MathePark7_Lehrer-Edition-4.html`
 - **19.610.979 Bytes, md5 `d0613ebf3a7bd1b9478b7f04d689f959`**
