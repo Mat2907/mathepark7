@@ -48,18 +48,23 @@ def main():
     mp_ok = all(css.get(k, {}).get("hell") and css.get(k, {}).get("dunkel") for k in M.MODE_TOKENS)
     check("Modus-Paare (appbg/modeacc) in hell UND dunkel deklariert", mp_ok)
 
-    # 4. Statistik
-    hexes = [M.norm_hex(h) for h in M.HEXRE.findall(src)]
+    # 4. Statistik (Token-Definitionen ausklammern: PAL-Block + --mp-c-CSS-Regeln)
+    stat = re.sub(r'const PAL = \{[\s\S]*?\n\};', '', src)
+    stat = re.sub(r'/\* Design-Tokens \(Palette[^\n]*\n(?:[^\n]*\n)*?[^\n]*--mp-c-modeacc[^}]*\}', '', stat)
+    hexes = [M.norm_hex(h) for h in M.HEXRE.findall(stat)]
     tail = collections.Counter(h for h in hexes if h not in M.HEX2TOK)
     n_pal_ref = len(re.findall(r'\bPAL\.\w+', src))
     n_var_ref = len(used and re.findall(r'var\(--mp-c-[\w-]+\)', src))
-    print(f"farbaudit: Roh-Hex-Literale gesamt={len(hexes)}, davon Long-Tail (kein Token)={sum(tail.values())} "
-          f"({len(tail)} Werte), PAL-Referenzen={n_pal_ref}, var(--mp-c-*)-Referenzen={n_var_ref}")
+    raw_tok = sum(c for h, c in collections.Counter(hexes).items() if h in M.HEX2TOK)
+    covered = n_pal_ref + n_var_ref + raw_tok
+    total = covered + sum(tail.values())
+    print(f"farbaudit: Farb-Vorkommen gesamt={total} (PAL={n_pal_ref}, var(--mp-c-*)={n_var_ref}, Roh-Hex={len(hexes)} "
+          f"davon Long-Tail={sum(tail.values())} in {len(tail)} Werten, Token-Werte roh (Export-Docs)={raw_tok})")
     top_tail = ", ".join(f"{h}x{c}" for h, c in tail.most_common(8))
     print("farbaudit: Long-Tail Top:", top_tail)
     check("Token-Abdeckung: Kern-Tokens treffen >= 55% der Farb-Vorkommen",
-          (len(hexes) - sum(tail.values())) / max(1, len(hexes)) >= 0.55,
-          f"({(len(hexes)-sum(tail.values()))}/{len(hexes)})")
+          covered / max(1, total) >= 0.55,
+          f"({covered}/{total} = {covered/max(1,total):.1%})")
 
     print("farbaudit:", "OK" if ok else "FEHLGESCHLAGEN")
     sys.exit(0 if ok else 1)

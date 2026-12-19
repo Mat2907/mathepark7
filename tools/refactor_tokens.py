@@ -90,7 +90,7 @@ def transform(src):
             if state == "tpl" and HEX.match(src, i) and tpl_css and tpl_css[-1] == "css":
                 m = HEX.match(src, i)
                 tok = M.HEX2TOK.get(M.norm_hex(m.group(0)))
-                if tok:
+                if tok and not re.search(r'--mp-[a-z0-9-]+:\s*$', src[max(0,i-30):i]):
                     emit(f"var(--mp-c-{tok})"); i = m.end(); continue
             if state in ("sq", "dq") and HEX.match(src, i):
                 # Hex innerhalb eines normalen Strings im code-Kontext
@@ -113,7 +113,7 @@ def transform(src):
                 if tok:
                     # JSX-Attribut?  name="..."  (kein Leerzeichen vor =)
                     pre = "".join(out[-12:])
-                    mm = re.search(r'([A-Za-z_$][\w$-]*)="$', pre)
+                    mm = re.search(r'([A-Za-z_$][\w$-]*)=$', pre)
                     if mm:
                         # ersetze das letzte =" durch ={PAL.x}
                         out[-1] = out[-1][:-1]  # das = abschneiden
@@ -140,7 +140,7 @@ def transform(src):
                 mm = HEX.match(src, j)
                 if mm:
                     tok = M.HEX2TOK.get(M.norm_hex(mm.group(0)))
-                    if tok:
+                    if tok and not re.search(r'--mp-[a-z0-9-]+:\s*$', src[max(0,j-30):j]):
                         emit(f"var(--mp-c-{tok})"); j = mm.end(); continue
                 emit(src[j]); j += 1
             emit('"'); i = j + 1
@@ -156,7 +156,8 @@ def transform(src):
                         mm = HEX.match(src, i)
                         if mm:
                             tok = M.HEX2TOK.get(M.norm_hex(mm.group(0)))
-                            if tok: emit(f"var(--mp-c-{tok})"); i = mm.end(); continue
+                            if tok and not re.search(r'--mp-[a-z0-9-]+:\s*$', src[max(0,i-30):i]):
+                                emit(f"var(--mp-c-{tok})"); i = mm.end(); continue
                         emit(src[i]); i += 1
                     emit("`"); i += 1; continue
                 emit(src[i]); i += 1
@@ -177,24 +178,26 @@ def transform(src):
 def main():
     path = os.path.join(M.WORK, "app.jsx")
     src = open(path, encoding="utf-8").read()
-    # 1. Header-Doku ergaenzen
-    src = src.replace("//   1. LehrplanPLUS & Methoden (LEITIDEEN, KOMPETENZEN, METHODEN …)",
-                      "//   0. Modul-Guard + Design-Tokens (PAL + --mp-c-*, hell/dunkel)\n//   1. LehrplanPLUS & Methoden (LEITIDEEN, KOMPETENZEN, METHODEN …)", 1)
-    # 2. Guard + PAL nach den Imports
+    # 1. Ersetzungen zuerst (PAL/CSS-Bloecke duerfen selbst nicht ersetzt werden)
+    src = transform(src)
+    # 2. Header-Doku ergaenzen
+    src = src.replace("//   1. LehrplanPLUS & Methoden (LEITIDEEN, KOMPETENZEN, METHODEN \u2026)",
+                      "//   0. Modul-Guard + Design-Tokens (PAL + --mp-c-*, hell/dunkel)\n//   1. LehrplanPLUS & Methoden (LEITIDEEN, KOMPETENZEN, METHODEN \u2026)", 1)
+    # 3. Guard + PAL nach den Imports
     lines = src.split("\n")
     last_import = max(i for i, l in enumerate(lines) if l.startswith("import "))
     lines.insert(last_import + 1, pal_block())
     src = "\n".join(lines)
-    # 3. CSS-Tokens nach der [data-mpdark="1"]-Regel
+    # 4. CSS-Tokens nach der [data-mpdark="1"]-Regel
     m = re.search(r'^(\s*\[data-mpdark="1"\] \{[^}]*\}\n)', src, re.M)
     assert m, "data-mpdark=1 Regel nicht gefunden"
     src = src[:m.end(1)] + css_block() + src[m.end(1):]
-    # 4. Ersetzungen
-    src = transform(src)
-    # 5. Statistik
-    hexes = [M.norm_hex(h) for h in M.HEXRE.findall(src)]
+    # 5. Statistik (Definitionen ausklammern)
+    stat = re.sub(r'const PAL = \{[\s\S]*?\n\};', '', src)
+    stat = re.sub(r'/\* Design-Tokens \(Palette[\s\S]*?--mp-c-modeacc[^}]*\}', '', stat)
+    hexes = [M.norm_hex(h) for h in M.HEXRE.findall(stat)]
     tail = sum(1 for h in hexes if h not in M.HEX2TOK)
-    print(f"refactor: Roh-Hex gesamt={len(hexes)}, Long-Tail={tail}, PAL-Referenzen={len(re.findall(r'PAL\\.\w+', src))}, var-Referenzen={len(re.findall(r'var\\(--mp-c-', src))}")
+    print("refactor: Farb-Vorkommen gesamt=%d, Long-Tail=%d, PAL-Referenzen=%d, var-Referenzen=%d" % (len(hexes), tail, len(re.findall(r"PAL\.[A-Za-z_]\w*", src)), len(re.findall(r"var\(--mp-c-[A-Za-z0-9_-]+\)", src))))
     open(path, "w", encoding="utf-8", newline="").write(src)
     print("refactor: app.jsx geschrieben ->", path)
 
