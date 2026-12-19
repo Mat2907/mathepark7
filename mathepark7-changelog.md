@@ -86,3 +86,42 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   (0 fehlend / 0 extra; nur JSX-Syntaxvariante `attr={PAL.x}` statt `attr="hex"`).
 - Trade-off: PAL/CSS wachsen um ~324 auto-benannte Einträge (+~17 KB Datei). Namen sind
   `t<hex>` – bei Bedarf manuell umbenennen (farbaudit hält PAL und CSS synchron).
+
+## Runde 14 – Ziffernnoten-Modus 1–6 im NotenTool – 19.12.2026 – Branch `vibe/runde14-ziffernnoten`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.612.889 Bytes, md5 `d8c81984b5ad8a69d453b664ab49b9a7`**
+- Branch: `vibe/runde14-ziffernnoten` (nie direkt auf main gearbeitet).
+
+### Was changed
+- 📊-NotenTool bekommt einen **Notensystem-Umschalter**: „Noten 1–6 (Realschule)“ (Ziffernnoten nach
+  bayerischem Schlüssel via `NOTE_TH`: 1 ab 92 %, 2 ab 81 %, 3 ab 67 %, 4 ab 50 %, 5 ab 30 %, sonst 6)
+  oder „15 Punkte (Gymnasium)“ (bisheriges Verhalten). Wahl bleibt gespeichert
+  (`localStorage mp7_notentool_sys`), Default „ziffern“ wie im Schulaufgaben-Generator.
+- Neue reine Helper neben `NOTE_TH`: `noteZiffer(p, maxP)` (Prozent → Ziffernnote 1–6) und
+  `noteOfP15(p15)` (15-Punkte → Ziffernnote); NotenTool nutzt beide, `NOTEN_F` ist jetzt das
+  gemeinsame `NOTE_F_EXAM` (identische Werte, keine Duplikate).
+- Anzeige je Modus: Ø-Zeile (Ziffern: `Ø x/maxP P (y %)`; 15er: `Ø x Punkte (15er)`), Einzelwerte
+  zeigen je Modus Prozent oder 15er-Punkte, Footer-Text je Modus, Tool-Titel/Hint angepasst.
+- `tools/logik_tests.py`: Testgruppe 9 um `noteZiffer`/`noteOfP15`-Asserts erweitert
+  (weiterhin exakt 9 Gruppen, `NOTE_TH`/`noteZiffer`/`noteOfP15` in `NEED`).
+
+### Prüf-Suite (alle grün, `python3 tools/pruefsuite.py`, Log `~/MathePark7-Ausgaben/runde-14/pruefsuite-log.txt`)
+- round-trip byte-identisch; check2 (67 Stunden / 596 Aufgaben, Modul-Guard, TDZ-Scan clean);
+  farbaudit; didakt-ci; fig-audit; **logik-tests 9/9**; **kontrast-audit WCAG AA hell UND dunkel**;
+  **babel-validierung OK, createElement-Zahl 3761** (Runde 13: 3756 – +5 durch die Toggle-UI, erwartet).
+
+### Smoke-Test (Playwright/Chromium, live geladen)
+- App mountet, NotenTool öffnet; Default „Noten 1–6 (Realschule)“ aktiv (bg red600).
+- Werte `28 24 20 15 9 3` bei maxP 30 → Noten **1, 3, 6, 4, 4, 5, 6** (80 % < 81 % → Note 3 korrekt),
+  Ø 14.6/30 P (49 %) ≈ Note 5; Umschalten auf 15 Punkte: Ø 6.1 Punkte (15er) ≈ Note 4.
+- Persistenz: `mp7_notentool_sys` = p15/ziffern folgt dem Toggle. Keine JS-Fehler.
+  (Hinweis: flüchtiger pageerror `api.decrease` aus `PerformanceMonitor onDecline` – vorbekannt,
+  tritt in Runde 13 ebenso auf, nicht von Runde 14 eingeführt.)
+
+### Trade-offs
+- Default-Modus des NotenTools wechselt von 15-Punkte auf Ziffernnoten 1–6 (konsistent zum
+  Schulaufgaben-Generator, dort Default „ziffern“); Bestandschutz durch gespeicherte Wahl.
+- Dezimalkomma im Punkte-Feld bleibt wie seit Runde 10: Komma ist Trenner (Split vor Ersetzung) –
+  vorbekannte Quirk, in dieser Runde bewusst nicht angefasst.
+- `noteOfP15` wird im Generator weiter inline gerechnet (Duplikat bewusst kleingehalten, Risiko minimiert).

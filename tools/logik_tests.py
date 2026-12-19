@@ -9,7 +9,7 @@ import mp7lib
 NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
         "figGgt", "figArc", "numVal", "numEq", "normTxt", "antwortTreffer",
         "checkAntwort", "teileVon", "teilPunkte", "zwSchritte", "stepsFromLösung",
-        "resplit", "isoKW", "afbSumOf", "examTotal"]
+        "resplit", "isoKW", "afbSumOf", "examTotal", "NOTE_TH", "noteZiffer", "noteOfP15"]
 
 def extract_decls(src, names):
     lines = src.splitlines()
@@ -65,13 +65,22 @@ A('3 Schritte', st.length===3); A('Punktesumme = 4', Math.abs(st.reduce((a,s)=>a
 // 8 isoKW (Kalenderwoche)
 t('8 isoKW (Kalenderwoche)');
 A('isoKW(21.11.2026)=47', isoKW(new Date(2026,10,21))===47);
-// 9 Formeltypografie + AFB-Summe
-t('9 Formeltypografie (typo/plainRT) + AFB-Summe');
+// 9 Formeltypografie + AFB-Summe + Notenlogik (Ziffernnoten 1-6 / 15-Punkte)
+t('9 Formeltypografie (typo/plainRT) + AFB-Summe + Notenlogik');
 A('typo("5 - 3") = "5 − 3"', typo('5 - 3')==='5 − 3'); A('typo("3-4") bleibt "3-4"', typo('3-4')==='3-4');
 A('plainRT("**fett** «2;3»")', plainRT('**fett** «2;3»')==='fett (2 über 3)');
 const s = afbSumOf([{afb:'I',punkte:4},{afb:'II',punkte:6}]);
 A('afbSumOf I=4 II=6 III=0', s.I===4 && s.II===6 && s.III===0);
 A('examTotal=10', examTotal([{afb:'I',punkte:4},{afb:'II',punkte:6}])===10);
+// noteZiffer: Prozent -> Ziffernnote nach NOTE_TH (92/81/67/50/30)
+A('noteZiffer(92,100)=1', noteZiffer(92,100)==='1'); A('noteZiffer(81,100)=2', noteZiffer(81,100)==='2');
+A('noteZiffer(67,100)=3', noteZiffer(67,100)==='3'); A('noteZiffer(50,100)=4', noteZiffer(50,100)==='4');
+A('noteZiffer(30,100)=5', noteZiffer(30,100)==='5'); A('noteZiffer(29.9,100)=6', noteZiffer(29.9,100)==='6');
+A('noteZiffer(28,30)=1 (93,3 %)', noteZiffer(28,30)==='1'); A('noteZiffer(24.3,30)=2 (81 %)', noteZiffer(24.3,30)==='2');
+A('noteZiffer(0,30)=6', noteZiffer(0,30)==='6'); A('noteZiffer(15,0)=6 (maxP=0)', noteZiffer(15,0)==='6');
+// noteOfP15: 15-Punkte -> Ziffernnote (13/10/7/4/1)
+A('noteOfP15(13)=1', noteOfP15(13)==='1'); A('noteOfP15(10)=2', noteOfP15(10)==='2'); A('noteOfP15(7)=3', noteOfP15(7)==='3');
+A('noteOfP15(4)=4', noteOfP15(4)==='4'); A('noteOfP15(1)=5', noteOfP15(1)==='5'); A('noteOfP15(0)=6', noteOfP15(0)==='6');
 return T;
 """
 
