@@ -13,7 +13,10 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   und farbaudit (SKIP – noch keine Token-Palette).
 - Commit: Baseline auf Branch `vibe/design-tokens-runde11`.
 
-## Runde 11 – Design-Tokens (Farbpalette konsolidiert) – 19.12.2026
+## Runde 11 – Design-Tokens (Farbpalette konsolidiert) – 19.12.2026 — **gemerged via PR #2** (Merge-Commit `1ec13e9`, main)
+
+- Branch `vibe/design-tokens-runde11` (4ad6b91) wurde nach Review + lokaler Prüf-Suite
+  (alle grün, siehe `~/MathePark7-Ausgaben/runde-11/pruefsuite-log.txt`) gemerged; Branch danach gelöscht.
 
 - Datei: `MathePark7_Lehrer-Edition-4.html`
 - **19.590.141 Bytes, md5 `65c62890778bf75177d8bf551735b0d3`**
