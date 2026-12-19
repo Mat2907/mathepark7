@@ -4278,6 +4278,8 @@ const HILFS_DEFAULT = {
 const P15_TH = [[95, 15], [90, 14], [85, 13], [80, 12], [75, 11], [70, 10], [65, 9], [60, 8], [55, 7], [50, 6], [45, 5], [40, 4], [33, 3], [27, 2], [20, 1]];
 const NOTE_F_EXAM = { "1": PAL.green700, "2": PAL.t65a30d, "3": PAL.amber600, "4": PAL.orange600b, "5": PAL.red600, "6": PAL.red900 };
 const NOTE_TH = [[92, "1"], [81, "2"], [67, "3"], [50, "4"], [30, "5"], [0, "6"]]; // Ziffernnoten Bayern (Realschule): 1 ab 92 % … 6 unter 30 %
+function noteOfP15(p15) { return p15 >= 13 ? "1" : p15 >= 10 ? "2" : p15 >= 7 ? "3" : p15 >= 4 ? "4" : p15 >= 1 ? "5" : "6"; } // 15-Punkte-System → Ziffernnote 1–6
+function noteZiffer(p, maxP) { const q = maxP > 0 ? (p / maxP) * 100 : 0; for (let i = 0; i < NOTE_TH.length; i++) { if (q >= NOTE_TH[i][0]) return NOTE_TH[i][1]; } return "6"; } // Prozent → Ziffernnote 1–6 (Realschule Bayern)
 
 
 // ====
@@ -12575,7 +12577,7 @@ const TOOLS = [
   { key: "notizen", icon: "📝", titel: "Notizen-Heft (Unterrichtstagebuch)", label: "Notizen", farbe: PAL.teal700, hint: "Notizen & Merkzettel öffnen – pro Station ablegbar", render: (c) => <NotesTool initialLesson={c.active && c.active.lesson ? c.active.lesson.id : null} /> },
   { key: "timer", icon: "⏱️", titel: "Methoden-Timer mit Gong", label: "Timer", farbe: PAL.teal700, hint: "Methoden-Timer mit Signalton starten", render: () => <TimerTool /> },
   { key: "rad", icon: "🎡", titel: "Zufalls-Schülerrad & Gruppenmischer", label: "Rad", farbe: PAL.teal700, hint: "Schülerrad drehen: zufällige Auswahl eines Schülers", render: () => <RadTool /> },
-  { key: "noten", icon: "📊", titel: "Notenschlüssel-Rechner (15-Punkte-System)", label: "Noten", farbe: PAL.teal700, hint: "Notenschlüssel-Rechner für Schulaufgaben und Exen", render: (c) => <NotenTool examInfo={c.examInfo} /> },
+  { key: "noten", icon: "📊", titel: "Notenschlüssel-Rechner (Noten 1–6 oder 15 Punkte)", label: "Noten", farbe: PAL.teal700, hint: "Notenschlüssel-Rechner: Ziffernnoten 1–6 (Realschule) oder 15-Punkte-System (Gymnasium) für Schulaufgaben und Exen", render: (c) => <NotenTool examInfo={c.examInfo} /> },
   { key: "analytics", icon: "📈", titel: "Lern-Analytics: Übungsdaten je Kapitel & Stufe", label: "Analytics", farbe: PAL.modeacc, hint: "Lern-Analytics: Versuche, Richtig-Quote, Hilfen und geübte Minuten je Kapitel/Stufe plus Förder-Liste", render: () => <AnalyticsTool /> },
   { key: "formeln", icon: "📖", titel: "Mini-Formelsammlung · Mathematik 7", label: "Formeln", farbe: PAL.teal700, hint: "Mini-Formelsammlung für die 7. Klasse öffnen", render: () => <FormelTool /> },
   { key: "quiz", icon: "⚡", titel: "Grundwissen-Blitzquiz (5 Fragen, automatisch geprüft)", label: "Quiz", farbe: PAL.amber500, hint: "Grundwissen-Blitzquiz: 5 Aufgaben, automatisch geprüft", render: () => <QuizTool /> },
@@ -12965,15 +12967,21 @@ function RadTool() {
 function NotenTool({ examInfo }) {
   const [maxP, setMaxP] = useState(examInfo && examInfo.total ? examInfo.total : 30);
   const [txt, setTxt] = useState("");
+  // Notensystem: Ziffernnoten 1–6 (Realschule) oder 15-Punkte (Gymnasium) – bleibt gespeichert
+  const [noteSys, setNoteSys] = useState(() => { try { const v = window.localStorage.getItem("mp7_notentool_sys"); return v === "p15" ? "p15" : "ziffern"; } catch (e) { return "ziffern"; } });
+  useEffect(() => { try { window.localStorage.setItem("mp7_notentool_sys", noteSys); } catch (e) {} }, [noteSys]);
   const TH = P15_TH;
   const to15 = (p) => { const q = (p / maxP) * 100; for (let i = 0; i < TH.length; i++) { if (q >= TH[i][0]) return TH[i][1]; } return 0; };
-  const noteOf = (p15) => (p15 >= 13 ? "1" : p15 >= 10 ? "2" : p15 >= 7 ? "3" : p15 >= 4 ? "4" : p15 >= 1 ? "5" : "6");
+  const noteOf = (p) => (noteSys === "ziffern" ? noteZiffer(p, maxP) : noteOfP15(to15(p))); // Punkte → Ziffernnote 1–6 je Notensystem
   const vals = txt.split(/[\s,;]+/).map((s) => parseFloat(s.replace(",", "."))).filter((v) => !isNaN(v));
-  const rows = vals.map((v) => ({ p: v, p15: to15(v) }));
+  const rows = vals.map((v) => ({ p: v, p15: to15(v), note: noteOf(v) }));
   const dist = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0 };
-  rows.forEach((r) => { dist[noteOf(r.p15)] += 1; });
-  const avg = rows.length ? rows.reduce((a, r) => a + r.p15, 0) / rows.length : 0;
-  const NOTEN_F = { "1": PAL.green700, "2": PAL.t65a30d, "3": PAL.amber600, "4": PAL.orange600b, "5": PAL.red600, "6": PAL.red900 };
+  rows.forEach((r) => { dist[r.note] += 1; });
+  const avgP = rows.length ? rows.reduce((a, r) => a + r.p, 0) / rows.length : 0;
+  const avg15 = rows.length ? rows.reduce((a, r) => a + r.p15, 0) / rows.length : 0;
+  const avgNote = noteOf(avgP);
+  const avgTxt = noteSys === "ziffern" ? `Ø ${avgP.toFixed(1)}/${maxP} P (${((avgP / maxP) * 100).toFixed(0)} %)` : `Ø ${avg15.toFixed(1)} Punkte (15er)`;
+  const NOTEN_F = NOTE_F_EXAM;
   const maxDist = Math.max.apply(null, [1, 2, 3, 4, 5, 6].map((x) => dist[String(x)]).concat([1]));
   return (
     <div style={{ fontSize: 13 }}>
@@ -12988,12 +12996,17 @@ function NotenTool({ examInfo }) {
         <input type="number" min={1} value={maxP} onChange={(e) => setMaxP(Math.max(1, parseFloat(e.target.value) || 1))}
           style={{ width: 80, fontFamily: FONT, fontWeight: 800, fontSize: 16, padding: "5px 8px", borderRadius: 12, border: "2px solid var(--mp-c-red600)", textAlign: "center" }} />
       </div>
+      <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+        <b>Notensystem:</b>
+        <Btn small active={noteSys === "ziffern"} farbe={PAL.red600} onClick={() => { setNoteSys("ziffern"); AE.sfx("click"); }}>Noten 1–6 (Realschule)</Btn>
+        <Btn small active={noteSys === "p15"} farbe={PAL.red600} onClick={() => { setNoteSys("p15"); AE.sfx("click"); }}>15 Punkte (Gymnasium)</Btn>
+      </div>
       <textarea value={txt} onChange={(e) => setTxt(e.target.value)} rows={3}
         placeholder="Erreichte Punkte aller Schülerinnen und Schüler – getrennt mit Leerzeichen oder Kommas, z. B. 24,5  21  19,5  15  12 …"
         style={{ width: "100%", boxSizing: "border-box", fontFamily: FONT, fontSize: 14, padding: 10, borderRadius: 12, border: "2.5px solid var(--mp-c-red600)", marginBottom: 8, resize: "vertical" }} />
       {rows.length > 0 && (
         <div>
-          <b>Notenverteilung ({rows.length} Arbeiten · Ø {avg.toFixed(1)} Punkte ≈ Note {noteOf(avg)}):</b>
+          <b>Notenverteilung ({rows.length} Arbeiten · {avgTxt} ≈ Note {avgNote}):</b>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 120, padding: "8px 4px", borderBottom: "3px solid var(--mp-c-slate500)", marginTop: 6 }}>
             {["1", "2", "3", "4", "5", "6"].map((n) => (
               <div key={n} style={{ flex: 1, textAlign: "center" }}>
@@ -13009,13 +13022,15 @@ function NotenTool({ examInfo }) {
             ))}
           </div>
           <details style={{ marginTop: 8 }}>
-            <summary style={{ cursor: "pointer", fontWeight: 800 }}>Einzelwerte anzeigen (Punkte → 15-Punkte-System)</summary>
+            <summary style={{ cursor: "pointer", fontWeight: 800 }}>Einzelwerte anzeigen ({noteSys === "ziffern" ? "Punkte → Note 1–6" : "Punkte → 15-Punkte-System"})</summary>
             <div style={{ maxHeight: 160, overflowY: "auto", marginTop: 6 }}>
               {rows.map((r, i) => (
                 <div key={i} style={{ display: "flex", gap: 10, borderBottom: "1px dashed var(--mp-c-slate200)", padding: "3px 2px" }}>
                   <span style={{ width: 100 }}>{r.p} / {maxP} P</span>
-                  <span style={{ width: 80, fontWeight: 800, color: PAL.slate900 }}>{r.p15} Punkte</span>
-                  <span style={{ fontWeight: 900, color: NOTEN_F[noteOf(r.p15)] }}>Note {noteOf(r.p15)}</span>
+                  {noteSys === "ziffern"
+                    ? <span style={{ width: 80, fontWeight: 800, color: PAL.slate900 }}>{((r.p / maxP) * 100).toFixed(1)} %</span>
+                    : <span style={{ width: 80, fontWeight: 800, color: PAL.slate900 }}>{r.p15} Punkte</span>}
+                  <span style={{ fontWeight: 900, color: NOTEN_F[r.note] }}>Note {r.note}</span>
                 </div>
               ))}
             </div>
@@ -13023,7 +13038,10 @@ function NotenTool({ examInfo }) {
         </div>
       )}
       <p style={{ fontSize: 12, color: "var(--mp-muted)", marginTop: 8 }}>
-        Umrechnung nach dem 15-Punkte-System (Prozentstufen 95 / 90 / 85 / … / 20) – ein gängiger Anhaltswert. Verbindlich sind die Vorgaben deiner Schule bzw. der Fachkonferenz.
+        {noteSys === "ziffern"
+          ? "Ziffernnoten nach bayerischem Schlüssel (Note 1 ab 92 %, 2 ab 81 %, 3 ab 67 %, 4 ab 50 %, 5 ab 30 %, sonst 6). "
+          : "Umrechnung nach dem 15-Punkte-System (Prozentstufen 95 / 90 / 85 / … / 20) – ein gängiger Anhaltswert. "}
+        Verbindlich sind die Vorgaben deiner Schule bzw. der Fachkonferenz.
       </p>
     </div>
   );
