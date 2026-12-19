@@ -46,7 +46,10 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - `PAL` (JS) und `--mp-c-*` (CSS) sind zwei Sichtweisen derselben Werte; farbaudit hält sie synchron.
 - Datei wächst um ~9 KB (Token-Definitionen) bei 1.375 ersetzten Literalen.
 
-## Runde 12 – Long-Tail Tier-2 (41 Tokens) – 19.12.2026
+## Runde 12 – Long-Tail Tier-2 (41 Tokens) – 19.12.2026 — **gemerged via PR #3** (Merge-Commit `f7d50f4`, main)
+
+- Branch `vibe/material-tokens-runde12` (557e913) gemerged nach Diff-Sanity + Suite (grün);
+  Branch danach gelöscht.
 
 - Datei: `MathePark7_Lehrer-Edition-4.html`
 - **19.593.544 Bytes, md5 `39e47d3cdadaac799ee5808a1d98f696`**
