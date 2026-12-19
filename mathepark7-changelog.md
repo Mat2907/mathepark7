@@ -86,3 +86,101 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   (0 fehlend / 0 extra; nur JSX-Syntaxvariante `attr={PAL.x}` statt `attr="hex"`).
 - Trade-off: PAL/CSS wachsen um ~324 auto-benannte Einträge (+~17 KB Datei). Namen sind
   `t<hex>` – bei Bedarf manuell umbenennen (farbaudit hält PAL und CSS synchron).
+
+## Runde 14 – Ziffernnoten-Modus 1–6 im NotenTool – 19.12.2026 – Branch `vibe/runde14-ziffernnoten`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.612.889 Bytes, md5 `d8c81984b5ad8a69d453b664ab49b9a7`**
+- Branch: `vibe/runde14-ziffernnoten` (nie direkt auf main gearbeitet).
+
+### Was changed
+- 📊-NotenTool bekommt einen **Notensystem-Umschalter**: „Noten 1–6 (Realschule)“ (Ziffernnoten nach
+  bayerischem Schlüssel via `NOTE_TH`: 1 ab 92 %, 2 ab 81 %, 3 ab 67 %, 4 ab 50 %, 5 ab 30 %, sonst 6)
+  oder „15 Punkte (Gymnasium)“ (bisheriges Verhalten). Wahl bleibt gespeichert
+  (`localStorage mp7_notentool_sys`), Default „ziffern“ wie im Schulaufgaben-Generator.
+- Neue reine Helper neben `NOTE_TH`: `noteZiffer(p, maxP)` (Prozent → Ziffernnote 1–6) und
+  `noteOfP15(p15)` (15-Punkte → Ziffernnote); NotenTool nutzt beide, `NOTEN_F` ist jetzt das
+  gemeinsame `NOTE_F_EXAM` (identische Werte, keine Duplikate).
+- Anzeige je Modus: Ø-Zeile (Ziffern: `Ø x/maxP P (y %)`; 15er: `Ø x Punkte (15er)`), Einzelwerte
+  zeigen je Modus Prozent oder 15er-Punkte, Footer-Text je Modus, Tool-Titel/Hint angepasst.
+- `tools/logik_tests.py`: Testgruppe 9 um `noteZiffer`/`noteOfP15`-Asserts erweitert
+  (weiterhin exakt 9 Gruppen, `NOTE_TH`/`noteZiffer`/`noteOfP15` in `NEED`).
+
+### Prüf-Suite (alle grün, `python3 tools/pruefsuite.py`, Log `~/MathePark7-Ausgaben/runde-14/pruefsuite-log.txt`)
+- round-trip byte-identisch; check2 (67 Stunden / 596 Aufgaben, Modul-Guard, TDZ-Scan clean);
+  farbaudit; didakt-ci; fig-audit; **logik-tests 9/9**; **kontrast-audit WCAG AA hell UND dunkel**;
+  **babel-validierung OK, createElement-Zahl 3761** (Runde 13: 3756 – +5 durch die Toggle-UI, erwartet).
+
+### Smoke-Test (Playwright/Chromium, live geladen)
+- App mountet, NotenTool öffnet; Default „Noten 1–6 (Realschule)“ aktiv (bg red600).
+- Werte `28 24 20 15 9 3` bei maxP 30 → Noten **1, 3, 6, 4, 4, 5, 6** (80 % < 81 % → Note 3 korrekt),
+  Ø 14.6/30 P (49 %) ≈ Note 5; Umschalten auf 15 Punkte: Ø 6.1 Punkte (15er) ≈ Note 4.
+- Persistenz: `mp7_notentool_sys` = p15/ziffern folgt dem Toggle. Keine JS-Fehler.
+  (Hinweis: flüchtiger pageerror `api.decrease` aus `PerformanceMonitor onDecline` – vorbekannt,
+  tritt in Runde 13 ebenso auf, nicht von Runde 14 eingeführt.)
+
+### Trade-offs
+- Default-Modus des NotenTools wechselt von 15-Punkte auf Ziffernnoten 1–6 (konsistent zum
+  Schulaufgaben-Generator, dort Default „ziffern“); Bestandschutz durch gespeicherte Wahl.
+- Dezimalkomma im Punkte-Feld bleibt wie seit Runde 10: Komma ist Trenner (Split vor Ersetzung) –
+  vorbekannte Quirk, in dieser Runde bewusst nicht angefasst.
+- `noteOfP15` wird im Generator weiter inline gerechnet (Duplikat bewusst kleingehalten, Risiko minimiert).
+
+## Runde 15 – „Show your work“: Rechenweg-Stift im Schülermodus – 19.12.2026 – Branch `feature/ink-show-your-work`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.625.244 Bytes, md5 `570257d83c5b1aa31cef677888affbc5`**
+- Branch: `feature/ink-show-your-work` (nie direkt auf main gearbeitet; Ausgangsstand = Runde 14,
+  19.612.889 Bytes, md5 `d8c81984b5ad8a69d453b664ab49b9a7` – match Changelog, kein Stop nötig).
+
+### Was changed
+- **Gemeinsames Stift-Werkzeug** (neu, Modul-Level vor `Btn`): `STIFT_FARBEN` (6), `STIFT_BREITEN` (3),
+  `STIFT_FARBEN_NAMEN`/`STIFT_BREITEN_NAMEN`/`STIFT_BREITEN_VORSCHAU`, `STIFT_RADIER_R`, `MP_REDUCE_MOTION`,
+  reine Helfer `inkPkt` (normalisiert 0–1 + Druck), `inkRadier`, `inkToSvg`, `inkLaden` sowie die
+  Palette-Komponente `StiftPalette` (gross = Touch-Ziel ≥ 40 px, kompakt = Beamer 27 px).
+  **BeamerModal refactored**: lokale `STIFT_FARBEN`/`STIFT_BREITEN`/`RADIER_R` entfernt, Radier-Logik
+  läuft über gemeinsames `inkRadier`, Palette über `<StiftPalette kurz …/>` – Verhalten im Beamer
+  unverändert (gleiche Größen/Tasten-Titel), keine Duplikate.
+- **Toggle „✍️ Rechenweg“** je Aufgabenkarte (nur Schülermodus, Tab „✏️ Übungen"): Button mit
+  `minWidth 44 / minHeight 40`, `aria-label` + `aria-pressed`, `transition` bei
+  `prefers-reduced-motion` deaktiviert. Reihe liegt auf `zIndex 3` über dem Overlay.
+- **RechenwegOverlay**: 2D-Canvas über der Aufgabenkarte (`position:absolute inset:0`, `zIndex 2`;
+  Fenster/Modals ab zIndex 50 überdecken Park+Overlay). `pointer-events` nur auf der Canvas und nur
+  wenn aktiv; im inaktiven Zustand bleiben gespeicherte Striche sichtbar, die Karte bleibt bedienbar.
+  Pointer Events mit `getCoalescedEvents()`, `pressure` (Apple Pencil) skaliert die Strichbreite
+  (`0.6 + 0.8·pr`), DPR max 2, ResizeObserver neuzeichnen, Koordinaten normalisiert (0–1) gespeichert.
+  Werkzeugleiste (nur wenn aktiv): 6 Farben + 3 Stärken (≥ 40 px) + 🧽 Radiergummi + ↩️ Undo +
+  🗑️ Alles löschen. „Schwarz“ zeichnet im Dunkelmodus als `slate200` (lesbar).
+- **Persistenz**: ein versionierter Key `mp7_ink_v1` = `{ v:1, aufgaben: { "<stunde>-<si>-<ai>": [ { c, w, p: [[nx,ny,pr]…] } ] } }`;
+  leerer Zustand (alle Striche gelöscht) entfernt den Key. Backup/Export: `mp7_ink_v1` läuft über das
+  bestehende `mp7_*`-Backup automatisch mit; zusätzlich schreibt der Export ein Feld `inkSvg`
+  (je Aufgabe ein SVG via `inkToSvg`, 800×600) – Import ignoriert das Zusatzfeld.
+- didakt-ci unverletzt: der Stift ist **keine** Hilfe, die 3 gestuften Hilfen je Aufgabe bleiben exakt.
+- `tools/logik_tests.py`: NEED um `STIFT_BREITEN, inkPkt, inkRadier, inkToSvg` erweitert, Testgruppe 9
+  um Ink-Asserts ergänzt (weiterhin exakt 9 Gruppen).
+
+### Prüf-Suite (alle grün, `python3 tools/pruefsuite.py`, Log `~/MathePark7-Ausgaben/runde-15/pruefsuite-log.txt`)
+- round-trip byte-identisch; check2 (67 Stunden / 596 Aufgaben, Modul-Guard, TDZ-Scan clean);
+  farbaudit (PAL == `--mp-c-*`, 100 % Token-Abdeckung, 0 undeklarierte var-Referenzen); didakt-ci;
+  fig-audit; **logik-tests 9/9**; **kontrast-audit WCAG AA hell UND dunkel**; **babel-validierung OK,
+  createElement-Zahl 3772** (Runde 14: 3761 – +11 durch Toggle/Overlay/Toolbar, erwartet).
+
+### Smoke-Test (Playwright/Chromium, live geladen, Log `~/MathePark7-Ausgaben/runde-15/smoke-log.txt`)
+- App bootet ohne neue pageerrors (nur vorbekannter `api.decrease`-Fehler aus PerformanceMonitor).
+- Schülermodus → Station „Potenzen“ → Tab Übungen: 9 Rechenweg-Toggles; Toggle 123×40 px, aria-pressed.
+- Zeichnen per Maus: Canvas aktiv (736×195 px), Strich landet in `mp7_ink_v1` unter `potenzen-0-0`
+  mit normalisierten Punkten + Druck (12 koaleszierte Punkte). 2. Strich → 2 Striche; ↩️ Undo → 1;
+  🗑️ Alles löschen → Key entfernt. Toggle aus → alle Overlay-Canvases `pointer-events: none`.
+
+### Trade-offs
+- Pro Aufgabenkarte ein eigener Toggle (Persistenz ist je Stunde+Aufgabe); die Werkzeugleiste liegt
+  oben rechts im Overlay und überdeckt beim Zeichnen einen kleinen Kartenbereich – dafür bleibt der
+  Toggle selbst (zIndex 3) jederzeit klickbar.
+- Radiergummi-Radius im Overlay ist auf die Kartenbreite normiert (`STIFT_RADIER_R / breite`), skaliert
+  also mit der Karte; im Beamer bleibt er px-basiert (Folie).
+- Ink liegt als JSON in einem Key (einfaches Backup/Restore über bestehende `mp7_*`-Mechanik);
+  SVG-Export ist ein Zusatzfeld im Backup-Payload, nicht im localStorage.
+- Beobachtung (vorbekannt, in dieser Runde nicht angefasst): SucheTool übergibt `h.station` als
+  String an `openStation`, das einen Stations-Objekt erwartet – „öffnen →“ aus der Suche wirft daher
+  upstream einen TypeError. Parkplan-Route funktioniert.
+
