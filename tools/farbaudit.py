@@ -26,14 +26,14 @@ def main():
         sys.exit(0)
     css = M.parse_css_vars(src)
 
-    # 1. Wertgleichheit PAL <-> --mp-c-* fuer alle 40 Kern-Tokens + Modus-Paare
+    # 1. Wertgleichheit PAL <-> --mp-c-* fuer Kern-Tokens + Tier-2 (Runde 12) + Modus-Paare
     mism = []
-    for name, val in M.TOKENS.items():
+    for name, val in list(M.TOKENS.items()) + list(M.TOKENS2.items()):
         v_pal = pal.get(name)
         v_css = (css.get(name) or {}).get("hell")
         if v_pal != M.norm_hex(val) or v_css != M.norm_hex(val):
             mism.append(f"{name}: PAL={v_pal} css={v_css} erwartet={val}")
-    check("PAL == --mp-c-* == Sollwert (40 Kern-Tokens)", not mism, "; ".join(mism[:5]))
+    check(f"PAL == --mp-c-* == Sollwert ({len(M.TOKENS)} Kern + {len(M.TOKENS2)} Tier-2)", not mism, "; ".join(mism[:5]))
 
     # PAL_EXTRA (dunkel-Haelfen) vorhanden
     check("PAL enthaelt Modus-Dunkelwerte (appbgDark/modeaccDark)",
