@@ -12,6 +12,7 @@ import mp7lib as M
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(M.WORK, "app.jsx")
     src = open(path, encoding="utf-8").read()
+    M.build_tokens3(src)  # Tier-3 aus dem aktuellen Stand ableiten
     ok = True
     def check(label, cond, detail=""):
         nonlocal ok
@@ -28,12 +29,12 @@ def main():
 
     # 1. Wertgleichheit PAL <-> --mp-c-* fuer Kern-Tokens + Tier-2 (Runde 12) + Modus-Paare
     mism = []
-    for name, val in list(M.TOKENS.items()) + list(M.TOKENS2.items()):
+    for name, val in list(M.TOKENS.items()) + list(M.TOKENS2.items()) + list(M.TOKENS3.items()):
         v_pal = pal.get(name)
         v_css = (css.get(name) or {}).get("hell")
         if v_pal != M.norm_hex(val) or v_css != M.norm_hex(val):
             mism.append(f"{name}: PAL={v_pal} css={v_css} erwartet={val}")
-    check(f"PAL == --mp-c-* == Sollwert ({len(M.TOKENS)} Kern + {len(M.TOKENS2)} Tier-2)", not mism, "; ".join(mism[:5]))
+    check(f"PAL == --mp-c-* == Sollwert ({len(M.TOKENS)} Kern + {len(M.TOKENS2)} Tier-2 + {len(M.TOKENS3)} Tier-3)", not mism, "; ".join(mism[:5]))
 
     # PAL_EXTRA (dunkel-Haelfen) vorhanden
     check("PAL enthaelt Modus-Dunkelwerte (appbgDark/modeaccDark)",

@@ -66,3 +66,20 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   (nur JSX-Syntaxvariante `attr={PAL.x}` statt `attr={"#hex"}` – semantisch identisch).
 - Trade-off: PAL wächst auf 84 Einträge; Einmal-Werte bleiben Roh-Hex ( weitere Tokens
   brächten keinen Wartungsgewinn).
+
+## Runde 13 – kompletter Rest-Long-Tail als Tier-3 – 19.12.2026
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.610.979 Bytes, md5 `d0613ebf3a7bd1b9478b7f04d689f959`**
+- Branch: `vibe/material-tokens-runde13`.
+- Tier-3: alle übrigen 324 Farbwerte (537 Vorkommen) als auto-benannte Tokens `t<hex>`
+  in `PAL` + `--mp-c-*` (`tools/refactor_tokens3.py`, `mp7lib.build_tokens3`).
+- **Token-Abdeckung: 100 %** (2.314/2.314 Farbverwendungen in App-Code; die 83 Roh-Hex in
+  Export-Templates (Referentenfenster/.doc/.docx) bleiben bewusst roh – dort greifen keine Referenzen).
+- Prüf-Suite komplett grün: round-trip byte-identisch, check2 67/596 + Guard + TDZ, farbaudit
+  (405 Tokens + Modus-Paare, PAL == `--mp-c-*`), didakt-ci, fig-audit, logik 9/9,
+  kontrast WCAG AA hell+dunkel, babel **createElement 3756** (unverändert seit Runde 10).
+- Diff-Sanity: Rückübersetzung aller Token-Referenzen == exakt die Runde-12-Werte
+  (0 fehlend / 0 extra; nur JSX-Syntaxvariante `attr={PAL.x}` statt `attr="hex"`).
+- Trade-off: PAL/CSS wachsen um ~324 auto-benannte Einträge (+~17 KB Datei). Namen sind
+  `t<hex>` – bei Bedarf manuell umbenennen (farbaudit hält PAL und CSS synchron).

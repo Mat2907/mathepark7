@@ -83,6 +83,11 @@ TOKENS2 = {
     "orange500": "#f59f00", "paper": "#fffdf9", "navy900": "#1e3a8a",
     "slate50": "#f8fafc", "rose600": "#e11d48",
 }
+# Tier-3 (Runde 13): kompletter Rest-Long-Tail (alle uebrigen Werte ausser Export-Templates),
+# automatisch benannt t<hex> – bit-identisch. Export-Templates (document.write/.doc/.docx)
+# bleiben bewusst roh, weil dort keine JS/CSS-Referenzen aufgeloest werden.
+TOKENS3 = {}
+
 # modusabhaengige Paare (hell/dunkel) - nur wo die App eh umschaltet
 MODE_TOKENS = {"appbg": ("#87ceeb", "#0b1220"), "modeacc": ("#0369a1", "#38bdf8")}
 # zusaetzliche JS-only Namen fuer die dunkel-Haelfte der Paare
@@ -101,8 +106,26 @@ def norm_hex(h):
 # normierter Hex -> Token-Name (Palette + Tier-2 + Modus-Paare)
 HEX2TOK = {norm_hex(v): k for k, v in TOKENS.items()}
 HEX2TOK.update({norm_hex(v): k for k, v in TOKENS2.items()})
+HEX2TOK.update({norm_hex(v): k for k, v in TOKENS3.items()})
 HEX2TOK.update({norm_hex(v[0]): k for k, v in MODE_TOKENS.items()})
 HEX2TOK.update({norm_hex(v[1]): k + "Dark" for k, v in MODE_TOKENS.items()})
+
+def build_tokens3(src):
+    """Sammelt den Rest-Long-Tail (nicht in HEX2TOK, nicht in Export-Zeilen) als TOKENS3."""
+    import collections
+    cnt = collections.Counter()
+    for line in src.split("\n"):
+        if re.search(r'd\.write|document\.write|innerHTML', line):
+            continue
+        for m in HEXRE.finditer(line):
+            h = norm_hex(m.group(0))
+            if h not in HEX2TOK:
+                cnt[h] += 1
+    TOKENS3.clear()
+    for h in sorted(cnt):
+        TOKENS3["t" + h[1:]] = h
+        HEX2TOK[h] = "t" + h[1:]
+    return len(TOKENS3)
 
 def parse_pal(src):
     """Liest const PAL = {...} aus dem app.jsx und gibt name->hex zurueck.

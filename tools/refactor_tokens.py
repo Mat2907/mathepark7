@@ -90,7 +90,7 @@ def transform(src):
             if state == "tpl" and HEX.match(src, i) and tpl_css and tpl_css[-1] == "css":
                 m = HEX.match(src, i)
                 tok = M.HEX2TOK.get(M.norm_hex(m.group(0)))
-                if tok and not re.search(r'--mp-[a-z0-9-]+:\s*$', src[max(0,i-30):i]):
+                if tok and not re.search(r'--mp-[a-zA-Z0-9-]+:\s*$', src[max(0,i-30):i]):
                     emit(f"var(--mp-c-{tok})"); i = m.end(); continue
             if state in ("sq", "dq") and HEX.match(src, i):
                 # Hex innerhalb eines normalen Strings im code-Kontext
@@ -153,7 +153,7 @@ def transform(src):
                 mm = HEX.match(src, j)
                 if mm:
                     tok = M.HEX2TOK.get(M.norm_hex(mm.group(0)))
-                    if tok and not re.search(r'--mp-[a-z0-9-]+:\s*$', src[max(0,j-30):j]):
+                    if tok and not re.search(r'--mp-[a-zA-Z0-9-]+:\s*$', src[max(0,j-30):j]):
                         emit(f"var(--mp-c-{tok})"); j = mm.end(); continue
                 emit(src[j]); j += 1
             emit('"'); i = j + 1
@@ -169,7 +169,7 @@ def transform(src):
                         mm = HEX.match(src, i)
                         if mm:
                             tok = M.HEX2TOK.get(M.norm_hex(mm.group(0)))
-                            if tok and not re.search(r'--mp-[a-z0-9-]+:\s*$', src[max(0,i-30):i]):
+                            if tok and not re.search(r'--mp-[a-zA-Z0-9-]+:\s*$', src[max(0,i-30):i]):
                                 emit(f"var(--mp-c-{tok})"); i = mm.end(); continue
                         emit(src[i]); i += 1
                     emit("`"); i += 1; continue
