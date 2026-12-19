@@ -1,0 +1,99 @@
+# Logik-Tests 9/9 – pure Helper-Funktionen des App-Moduls werden per Playwright/Chromium
+# ausgefuehrt und gegen Sollwerte geprueft (9 Testgruppen, Einzelergebnisse im Log).
+# Aufruf: python3 tools/logik_tests.py [app.jsx]
+import re, sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mp7lib
+
+# top-level Deklarationen, die die Tests brauchen (inkl. Abhaengigkeiten)
+NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
+        "figGgt", "figArc", "numVal", "numEq", "normTxt", "antwortTreffer",
+        "checkAntwort", "teileVon", "teilPunkte", "zwSchritte", "stepsFromLösung",
+        "resplit", "isoKW", "afbSumOf", "examTotal"]
+
+def extract_decls(src, names):
+    lines = src.splitlines()
+    starts = {}
+    for i, l in enumerate(lines):
+        m = re.match(r'^(const|let|function|class)\s+([A-Za-z_$][\w$]*)', l)
+        if m and m.group(2) in names and m.group(2) not in starts:
+            starts[m.group(2)] = i
+    out = []
+    for name, start in sorted(starts.items(), key=lambda kv: kv[1]):
+        end = len(lines)
+        for j in range(start + 1, len(lines)):
+            if re.match(r'^(const|let|function|class)\s+[A-Za-z_$]', lines[j]):
+                end = j
+                break
+        out.append("\n".join(lines[start:end]))
+    return "\n\n".join(out)
+
+TEST_JS = r"""
+const T = [];
+const A = (name, cond) => T[T.length-1].ok = T[T.length-1].ok && !!cond;
+function t(name) { T.push({ name, ok: true }); }
+// 1 ggT / Bruch-Kuerzung
+t('1 figGgt (Kuerzung)');
+A('figGgt(12,18)=6', figGgt(12,18)===6); A('figGgt(7,5)=1', figGgt(7,5)===1);
+A('figGgt(-8,12)=4', figGgt(-8,12)===4); A('figGgt(0,5)=5', figGgt(0,5)===5);
+// 2 Hochexponenten inkl. Minus als tiefgestelltes ⁻
+t('2 sup/supS (Hochexponenten)');
+A('sup(10)=¹⁰', sup(10)==='¹⁰'); A('supS(-3)=⁻³', supS(-3)==='⁻³'); A('supS(25)=²⁵', supS(25)==='²⁵');
+// 3 deF de-DE
+t('3 deF (deutsche Dezimalzahl)');
+A('deF(1234.567)="1.234,57"', deF(1234.567)==='1.234,57'); A('deF(0.5,1)="0,5"', deF(0.5,1)==='0,5');
+// 4 numVal/numEq (Antwortlogik: Komma/Punkt egal, Toleranz)
+t('4 numVal/numEq (numerischer Vergleich)');
+A('numVal("1234,5")=1234.5', numVal('1234,5')===1234.5); A('numVal("3,5")=3.5', numVal('3,5')===3.5);
+A('numEq(2,2.0)=true', numEq(2,2.0)===true); A('numEq(1,2)=false', numEq(1,2)===false);
+// 5 antwortTreffer/checkAntwort (toleranter Loesungsvergleich)
+t('5 antwortTreffer/checkAntwort (Loesungsvergleich)');
+A('antwortTreffer(12, "x = 12")', antwortTreffer(normTxt('x = 12'), 'x = 12')===true);
+A('checkAntwort("30 Minuten") ok', checkAntwort('30 Minuten', {hilfen:['Rechne.','**30 Minuten**']}).ok===true);
+A('checkAntwort falsch', checkAntwort('31 Minuten', {hilfen:['Rechne.','**30 Minuten**']}).ok===false);
+A('checkAntwort Segment', checkAntwort('12 und 19', {hilfen:['x','**12 und 19**']}).ok===true);
+// 6 teileVon (Teilpunkte)
+t('6 teileVon (Teilpunkte)');
+const tv = teileVon({teile:[{text:'a'},{text:'b'}]}, 5);
+A('teileVon(5P, 2 Teile) = 2.5/2.5', tv && tv[0].p===2.5 && tv[1].p===2.5);
+const tv2 = teileVon({teile:[{text:'a'},{text:'b'}], teileP:[3,1]}, 8);
+A('teileVon(8P, Gewichte 3:1) = 6/2', tv2 && tv2[0].p===6 && tv2[1].p===2);
+// 7 stepsFromLösung/resplit (Zwischenschritte, Punktesumme bleibt erhalten)
+t('7 stepsFromLösung/resplit (Zwischenschritte)');
+const st = stepsFromLösung({loesung:'a; b; c', punkte:4});
+A('3 Schritte', st.length===3); A('Punktesumme = 4', Math.abs(st.reduce((a,s)=>a+s.p,0)-4)<1e-9);
+// 8 isoKW (Kalenderwoche)
+t('8 isoKW (Kalenderwoche)');
+A('isoKW(21.11.2026)=47', isoKW(new Date(2026,10,21))===47);
+// 9 Formeltypografie + AFB-Summe
+t('9 Formeltypografie (typo/plainRT) + AFB-Summe');
+A('typo("5 - 3") = "5 − 3"', typo('5 - 3')==='5 − 3'); A('typo("3-4") bleibt "3-4"', typo('3-4')==='3-4');
+A('plainRT("**fett** «2;3»")', plainRT('**fett** «2;3»')==='fett (2 über 3)');
+const s = afbSumOf([{afb:'I',punkte:4},{afb:'II',punkte:6}]);
+A('afbSumOf I=4 II=6 III=0', s.I===4 && s.II===6 && s.III===0);
+A('examTotal=10', examTotal([{afb:'I',punkte:4},{afb:'II',punkte:6}])===10);
+return T;
+"""
+
+def main():
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(mp7lib.WORK, "app.jsx")
+    src = open(path, encoding="utf-8").read()
+    missing = [n for n in NEED if not re.search(r'^(const|let|function|class)\s+' + n + r'\b', src, re.M)]
+    if missing:
+        print("FAIL logik: Deklarationen fehlen:", missing); sys.exit(1)
+    decls = extract_decls(src, NEED)
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        pg = b.new_page()
+        pg.set_content("<html><body></body></html>")
+        results = pg.evaluate("(code) => { " + decls + "\n" + TEST_JS + " }", "")
+        b.close()
+    n_ok = sum(1 for r in results if r["ok"])
+    for r in results:
+        print(("PASS" if r["ok"] else "FAIL"), "logik:", r["name"])
+    print(f"logik-tests: {n_ok}/{len(results)} Testgruppen bestanden")
+    sys.exit(0 if n_ok == len(results) and len(results) == 9 else 1)
+
+if __name__ == "__main__":
+    main()
