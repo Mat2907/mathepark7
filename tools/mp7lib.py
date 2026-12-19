@@ -65,6 +65,24 @@ TOKENS = {
     "emerald500": "#10b981",
     "gold": "#ffd43b",
 }
+# Tier-2 (Runde 12): naechste Haeufigkeitsstufe des Long-Tails (Vorkommen >= 6),
+# bit-identische Werte. Wird von farbaudit genauso geprueft wie TOKENS.
+TOKENS2 = {
+    "orange900": "#7c2d12", "goldDark": "#c9a227", "red900": "#7f1d1d",
+    "orange600": "#e8590c", "steel400": "#8d99ae", "gray400": "#adb5bd",
+    "yellow300": "#ffe066", "stone900": "#1c1917", "red400": "#fa5252",
+    "amber50": "#fffbeb", "yellow400": "#facc15", "yellow500": "#eab308",
+    "lake600": "#1971c2", "violet50": "#f5f3ff", "red50": "#fef2f2",
+    "stone600": "#57534e", "cyan600": "#0891b2", "wood": "#c9a86a",
+    "red500b": "#e03131", "red300": "#ff8787", "green200": "#b2f2bb",
+    "amber400": "#fab005", "honey400": "#fbbf24", "orange950": "#78350f",
+    "yellow50": "#fefce8", "mint100": "#dcfce7", "navy800": "#1e40af",
+    "orange600b": "#ea580c", "orange50": "#fff4e6", "bark700": "#845c3f",
+    "amber200": "#fde68a", "violet900": "#4c1d95", "red500": "#ef4444",
+    "sand": "#d9c7a7", "goldLight": "#f5b942", "gray50": "#f8f9fa",
+    "orange500": "#f59f00", "paper": "#fffdf9", "navy900": "#1e3a8a",
+    "slate50": "#f8fafc", "rose600": "#e11d48",
+}
 # modusabhaengige Paare (hell/dunkel) - nur wo die App eh umschaltet
 MODE_TOKENS = {"appbg": ("#87ceeb", "#0b1220"), "modeacc": ("#0369a1", "#38bdf8")}
 # zusaetzliche JS-only Namen fuer die dunkel-Haelfte der Paare
@@ -80,18 +98,22 @@ def norm_hex(h):
         h = '#' + h[1]*2 + h[2]*2 + h[3]*2 + h[4]*2
     return h
 
-# normierter Hex -> Token-Name (Palette + Modus-Paare)
+# normierter Hex -> Token-Name (Palette + Tier-2 + Modus-Paare)
 HEX2TOK = {norm_hex(v): k for k, v in TOKENS.items()}
+HEX2TOK.update({norm_hex(v): k for k, v in TOKENS2.items()})
 HEX2TOK.update({norm_hex(v[0]): k for k, v in MODE_TOKENS.items()})
 HEX2TOK.update({norm_hex(v[1]): k + "Dark" for k, v in MODE_TOKENS.items()})
 
 def parse_pal(src):
-    """Liest const PAL = {...} aus dem app.jsx und gibt name->hex zurueck."""
+    """Liest const PAL = {...} aus dem app.jsx und gibt name->hex zurueck.
+    Zeilenkommentare werden vorher entfernt (sonst wuerden auskommentierte
+    Eintraege faelschlich als definiert gelten)."""
     m = re.search(r'const PAL = \{(.*?)\n\};', src, re.S)
     if not m:
         return None
+    body = re.sub(r'//[^\n]*', '', m.group(1))
     out = {}
-    for mm in re.finditer(r'(\w+):\s*"(#[0-9a-fA-F]{3,8})"', m.group(1)):
+    for mm in re.finditer(r'(\w+):\s*"(#[0-9a-fA-F]{3,8})"', body):
         out[mm.group(1)] = norm_hex(mm.group(2))
     return out
 

@@ -45,3 +45,21 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   Werte wäre sichtbar gewesen. Token-Abdeckung der Vorkommen: 61,7 %.
 - `PAL` (JS) und `--mp-c-*` (CSS) sind zwei Sichtweisen derselben Werte; farbaudit hält sie synchron.
 - Datei wächst um ~9 KB (Token-Definitionen) bei 1.375 ersetzten Literalen.
+
+## Runde 12 – Long-Tail Tier-2 (41 Tokens) – 19.12.2026
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.593.544 Bytes, md5 `39e47d3cdadaac799ee5808a1d98f696`**
+- Branch: `vibe/material-tokens-runde12`.
+- Tier-2: alle Long-Tail-Werte mit ≥ 6 Vorkommen (41 Werte, 349 Vorkommen) als eigene
+  Tokens in `PAL` + `--mp-c-*` (gleicher Mechanismus wie Runde 11; `tools/refactor_tokens2.py`).
+- Token-Abdeckung steigt von 61,7 % auf **76,8 %** (1.777/2.314 Farbverwendungen).
+- Verbleibender Long-Tail: 537 Vorkommen in 324 Werten (Einmal-Farben in 3D-Materialien,
+  SVG-Figuren, Export-Templates) – bewusst roh, bit-identische Erhaltung hat Vorrang.
+- Prüf-Suite komplett grün: round-trip byte-identisch, check2 67/596 + Modul-Guard + TDZ,
+  farbaudit (PAL == `--mp-c-*`, 81 Tokens + Modus-Paare), didakt-ci, fig-audit, logik 9/9,
+  kontrast WCAG AA hell+dunkel, babel **createElement 3756** (unveraendert).
+- Diff-Sanity: Rückübersetzung aller Token-Referenzen ergibt exakt die Runde-11-Werte
+  (nur JSX-Syntaxvariante `attr={PAL.x}` statt `attr={"#hex"}` – semantisch identisch).
+- Trade-off: PAL wächst auf 84 Einträge; Einmal-Werte bleiben Roh-Hex ( weitere Tokens
+  brächten keinen Wartungsgewinn).

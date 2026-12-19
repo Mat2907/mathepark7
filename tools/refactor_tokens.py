@@ -102,6 +102,19 @@ def transform(src):
                 emit(ch); i += 1; continue
             emit(ch); i += 1; continue
         # state == code
+        if src.startswith("const PAL = {", i):
+            # PAL-Definitionsblock nicht anfassen (Self-Replacement vermeiden)
+            j = src.index("{", i)
+            depth = 0; k = j
+            while k < n:
+                c = src[k]
+                if c == "{": depth += 1
+                elif c == "}":
+                    depth -= 1
+                    if depth == 0: break
+                k += 1
+            emit(src[i:k+1]); i = k + 1
+            continue
         if ch == "/" and nxt == "/": state = "lcom"; emit(ch); i += 1; continue
         if ch == "/" and nxt == "*": state = "bcom"; emit("/*"); i += 2; continue
         if ch == "'": state = "sq"; emit(ch); i += 1; continue
