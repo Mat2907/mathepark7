@@ -9,7 +9,8 @@ import mp7lib
 NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
         "figGgt", "figArc", "numVal", "numEq", "normTxt", "antwortTreffer",
         "checkAntwort", "teileVon", "teilPunkte", "zwSchritte", "stepsFromLösung",
-        "resplit", "isoKW", "afbSumOf", "examTotal", "NOTE_TH", "noteZiffer", "noteOfP15"]
+        "resplit", "isoKW", "afbSumOf", "examTotal", "NOTE_TH", "noteZiffer", "noteOfP15",
+        "STIFT_BREITEN", "inkPkt", "inkRadier", "inkToSvg"]
 
 def extract_decls(src, names):
     lines = src.splitlines()
@@ -81,6 +82,12 @@ A('noteZiffer(0,30)=6', noteZiffer(0,30)==='6'); A('noteZiffer(15,0)=6 (maxP=0)'
 // noteOfP15: 15-Punkte -> Ziffernnote (13/10/7/4/1)
 A('noteOfP15(13)=1', noteOfP15(13)==='1'); A('noteOfP15(10)=2', noteOfP15(10)==='2'); A('noteOfP15(7)=3', noteOfP15(7)==='3');
 A('noteOfP15(4)=4', noteOfP15(4)==='4'); A('noteOfP15(1)=5', noteOfP15(1)==='5'); A('noteOfP15(0)=6', noteOfP15(0)==='6');
+// Rechenweg-Ink (Stift-Werkzeug): normalisierte Punkte, Radiergummi, SVG-Export
+A('inkPkt(50,25,100,50,0.8)=[0.5,0.5,0.8]', JSON.stringify(inkPkt(50,25,100,50,0.8))===JSON.stringify([0.5,0.5,0.8]));
+A('inkPkt ohne Druck = 0.5', inkPkt(0,0,10,10,null)[2]===0.5);
+A('inkRadier entfernt nur getroffene Striche', inkRadier([{p:[[0.5,0.5,0.5]]},{p:[[0.1,0.1,0.5]]}],[0.5,0.5],0.05).length===1);
+A('inkToSvg enthaelt polyline mit Punkten', inkToSvg([{c:"#dc2626",w:1,p:[[0,0,0.5],[1,1,0.5]]}],800,600).indexOf('<polyline points="0,0 800,600"')>=0);
+A('inkToSvg leer = nur svg-Tags', inkToSvg([],800,600).indexOf('<polyline')===-1);
 return T;
 """
 

@@ -125,3 +125,62 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - Dezimalkomma im Punkte-Feld bleibt wie seit Runde 10: Komma ist Trenner (Split vor Ersetzung) –
   vorbekannte Quirk, in dieser Runde bewusst nicht angefasst.
 - `noteOfP15` wird im Generator weiter inline gerechnet (Duplikat bewusst kleingehalten, Risiko minimiert).
+
+## Runde 15 – „Show your work“: Rechenweg-Stift im Schülermodus – 19.12.2026 – Branch `feature/ink-show-your-work`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.625.244 Bytes, md5 `570257d83c5b1aa31cef677888affbc5`**
+- Branch: `feature/ink-show-your-work` (nie direkt auf main gearbeitet; Ausgangsstand = Runde 14,
+  19.612.889 Bytes, md5 `d8c81984b5ad8a69d453b664ab49b9a7` – match Changelog, kein Stop nötig).
+
+### Was changed
+- **Gemeinsames Stift-Werkzeug** (neu, Modul-Level vor `Btn`): `STIFT_FARBEN` (6), `STIFT_BREITEN` (3),
+  `STIFT_FARBEN_NAMEN`/`STIFT_BREITEN_NAMEN`/`STIFT_BREITEN_VORSCHAU`, `STIFT_RADIER_R`, `MP_REDUCE_MOTION`,
+  reine Helfer `inkPkt` (normalisiert 0–1 + Druck), `inkRadier`, `inkToSvg`, `inkLaden` sowie die
+  Palette-Komponente `StiftPalette` (gross = Touch-Ziel ≥ 40 px, kompakt = Beamer 27 px).
+  **BeamerModal refactored**: lokale `STIFT_FARBEN`/`STIFT_BREITEN`/`RADIER_R` entfernt, Radier-Logik
+  läuft über gemeinsames `inkRadier`, Palette über `<StiftPalette kurz …/>` – Verhalten im Beamer
+  unverändert (gleiche Größen/Tasten-Titel), keine Duplikate.
+- **Toggle „✍️ Rechenweg“** je Aufgabenkarte (nur Schülermodus, Tab „✏️ Übungen"): Button mit
+  `minWidth 44 / minHeight 40`, `aria-label` + `aria-pressed`, `transition` bei
+  `prefers-reduced-motion` deaktiviert. Reihe liegt auf `zIndex 3` über dem Overlay.
+- **RechenwegOverlay**: 2D-Canvas über der Aufgabenkarte (`position:absolute inset:0`, `zIndex 2`;
+  Fenster/Modals ab zIndex 50 überdecken Park+Overlay). `pointer-events` nur auf der Canvas und nur
+  wenn aktiv; im inaktiven Zustand bleiben gespeicherte Striche sichtbar, die Karte bleibt bedienbar.
+  Pointer Events mit `getCoalescedEvents()`, `pressure` (Apple Pencil) skaliert die Strichbreite
+  (`0.6 + 0.8·pr`), DPR max 2, ResizeObserver neuzeichnen, Koordinaten normalisiert (0–1) gespeichert.
+  Werkzeugleiste (nur wenn aktiv): 6 Farben + 3 Stärken (≥ 40 px) + 🧽 Radiergummi + ↩️ Undo +
+  🗑️ Alles löschen. „Schwarz“ zeichnet im Dunkelmodus als `slate200` (lesbar).
+- **Persistenz**: ein versionierter Key `mp7_ink_v1` = `{ v:1, aufgaben: { "<stunde>-<si>-<ai>": [ { c, w, p: [[nx,ny,pr]…] } ] } }`;
+  leerer Zustand (alle Striche gelöscht) entfernt den Key. Backup/Export: `mp7_ink_v1` läuft über das
+  bestehende `mp7_*`-Backup automatisch mit; zusätzlich schreibt der Export ein Feld `inkSvg`
+  (je Aufgabe ein SVG via `inkToSvg`, 800×600) – Import ignoriert das Zusatzfeld.
+- didakt-ci unverletzt: der Stift ist **keine** Hilfe, die 3 gestuften Hilfen je Aufgabe bleiben exakt.
+- `tools/logik_tests.py`: NEED um `STIFT_BREITEN, inkPkt, inkRadier, inkToSvg` erweitert, Testgruppe 9
+  um Ink-Asserts ergänzt (weiterhin exakt 9 Gruppen).
+
+### Prüf-Suite (alle grün, `python3 tools/pruefsuite.py`, Log `~/MathePark7-Ausgaben/runde-15/pruefsuite-log.txt`)
+- round-trip byte-identisch; check2 (67 Stunden / 596 Aufgaben, Modul-Guard, TDZ-Scan clean);
+  farbaudit (PAL == `--mp-c-*`, 100 % Token-Abdeckung, 0 undeklarierte var-Referenzen); didakt-ci;
+  fig-audit; **logik-tests 9/9**; **kontrast-audit WCAG AA hell UND dunkel**; **babel-validierung OK,
+  createElement-Zahl 3772** (Runde 14: 3761 – +11 durch Toggle/Overlay/Toolbar, erwartet).
+
+### Smoke-Test (Playwright/Chromium, live geladen, Log `~/MathePark7-Ausgaben/runde-15/smoke-log.txt`)
+- App bootet ohne neue pageerrors (nur vorbekannter `api.decrease`-Fehler aus PerformanceMonitor).
+- Schülermodus → Station „Potenzen“ → Tab Übungen: 9 Rechenweg-Toggles; Toggle 123×40 px, aria-pressed.
+- Zeichnen per Maus: Canvas aktiv (736×195 px), Strich landet in `mp7_ink_v1` unter `potenzen-0-0`
+  mit normalisierten Punkten + Druck (12 koaleszierte Punkte). 2. Strich → 2 Striche; ↩️ Undo → 1;
+  🗑️ Alles löschen → Key entfernt. Toggle aus → alle Overlay-Canvases `pointer-events: none`.
+
+### Trade-offs
+- Pro Aufgabenkarte ein eigener Toggle (Persistenz ist je Stunde+Aufgabe); die Werkzeugleiste liegt
+  oben rechts im Overlay und überdeckt beim Zeichnen einen kleinen Kartenbereich – dafür bleibt der
+  Toggle selbst (zIndex 3) jederzeit klickbar.
+- Radiergummi-Radius im Overlay ist auf die Kartenbreite normiert (`STIFT_RADIER_R / breite`), skaliert
+  also mit der Karte; im Beamer bleibt er px-basiert (Folie).
+- Ink liegt als JSON in einem Key (einfaches Backup/Restore über bestehende `mp7_*`-Mechanik);
+  SVG-Export ist ein Zusatzfeld im Backup-Payload, nicht im localStorage.
+- Beobachtung (vorbekannt, in dieser Runde nicht angefasst): SucheTool übergibt `h.station` als
+  String an `openStation`, das einen Stations-Objekt erwartet – „öffnen →“ aus der Suche wirft daher
+  upstream einen TypeError. Parkplan-Route funktioniert.
+

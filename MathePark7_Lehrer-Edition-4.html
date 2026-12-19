@@ -524,7 +524,8 @@ const PAL = {
 //   8. Hefteinträge: FIG_META/FIG_WIDGETS/HEFT_FIGS, heftView, HeftBlocks,
 //      HeftEditor, HeftLuecke (Führerschein), BeamerModal
 //   9. 3D-Park: Guests, AmbientLife, Station, Park, Welten, Kamera-Rig
-//  10. UI-Basiskomponenten (Btn, Chip, …) + LessonPanel
+//  10. UI-Basiskomponenten (Btn, Chip, …) + Stift-Werkzeug (StiftPalette,
+//      RechenwegOverlay) + LessonPanel
 //  11. Lehrer-Werkzeuge (TOOL-Register ⬅ neue Tools hier ergänzen)
 //  12. App: HUD, Docks, Overlays, LiveMode, Intro
 // ====
@@ -7599,6 +7600,188 @@ function HudSep() {
   return <div style={{ width: 2, borderRadius: 2, background: "rgba(74,47,24,0.7)", margin: "6px 4px", alignSelf: "stretch" }} />;
 }
 
+// <Stift-Werkzeug (geteilt: Beamer-Stift + Rechenweg-Stift)>
+// Gemeinsame Basis fuer BeamerModal (Folien-Stift) und RechenwegOverlay (Schueler-Stift):
+// Farben/Staerken/Radier-Radius als Modul-Konstanten + Palette-Komponente + reine Ink-Helfer.
+// Rechenweg-Persistenz: localStorage "mp7_ink_v1" = { v:1, aufgaben: { "<stunde>-<si>-<ai>": [ { c, w, p: [[nx,ny,pr]…] } ] } }
+// – Koordinaten normalisiert (0–1); leerer Zustand = Key wird entfernt.
+const STIFT_FARBEN = [PAL.red600, PAL.green700, PAL.blue800, PAL.violet700, PAL.t111827, PAL.orange600b];
+const STIFT_FARBEN_NAMEN = ["Rot", "Grün", "Blau", "Violett", "Schwarz", "Orange"];
+const STIFT_BREITEN = [1.5, 3.5, 6]; // Basis-Strichstaerken (px bei Referenzbreite 600)
+const STIFT_BREITEN_NAMEN = ["dünn", "mittel", "dick"];
+const STIFT_BREITEN_VORSCHAU = [[7, 2], [13, 4], [20, 7]]; // [Breite, Hoehe] des Vorschau-Balkens
+const STIFT_RADIER_R = 24; // Radius (px) des Radiergummis beim Flaechenloeschen
+const MP_REDUCE_MOTION = typeof window !== "undefined" && !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+// normalisierter Punkt (0–1 relativ zur Zeichenflaeche) + Druck (0–1, Apple Pencil pressure)
+const inkPkt = (x, y, w, h, pr) => [Math.round((x / w) * 10000) / 10000, Math.round((y / h) * 10000) / 10000, Math.max(0, Math.min(1, pr == null ? 0.5 : pr))];
+// Radiergummi in normalisierten Koordinaten: Striche entfernen, die q im Umkreis r treffen
+const inkRadier = (strokes, q, r) => (strokes || []).filter((s) => !((s.p || []).some((pt) => (pt[0] - q[0]) * (pt[0] - q[0]) + (pt[1] - q[1]) * (pt[1] - q[1]) < r * r)));
+// Ink als SVG (Backup/Export): normalisierte Striche auf w x h px skalieren
+const inkToSvg = (strokes, w, h) => {
+  const parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '">'];
+  (strokes || []).forEach((str) => {
+    const pts = (str.p || []).map((q) => (Math.round(q[0] * w * 10) / 10) + "," + (Math.round(q[1] * h * 10) / 10)).join(" ");
+    if (pts) parts.push('<polyline points="' + pts + '" fill="none" stroke="' + str.c + '" stroke-width="' + STIFT_BREITEN[str.w] + '" stroke-linecap="round" stroke-linejoin="round"/>');
+  });
+  parts.push("</svg>");
+  return parts.join("");
+};
+// Ink eines Aufgaben-Keys aus localStorage lesen (leer = [])
+function inkLaden(taskKey) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem("mp7_ink_v1") || "null");
+    const arr = all && all.aufgaben && all.aufgaben[taskKey];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+// geteilte Farb-/Staerken-Wahl – gross: Touch-Ziel >= 40 px (Schueler-Stift), kompakt: Beamer (27 px)
+function StiftPalette({ farbe, breite, onFarbe, onBreite, gross, kurz }) {
+  const s = gross ? 40 : 27;
+  const wb = gross ? 44 : 32;
+  return (
+    <span style={{ display: "inline-flex", gap: gross ? 8 : 4, alignItems: "center" }}>
+      {STIFT_FARBEN.map((c, i) => (
+        <button key={"sf" + i} aria-label={"Stiftfarbe " + STIFT_FARBEN_NAMEN[i]} title={kurz ? "Taste " + (i + 1) : STIFT_FARBEN_NAMEN[i]} onClick={() => onFarbe(i)}
+          style={{ width: s, height: s, minWidth: s, minHeight: s, borderRadius: 999, background: c, border: farbe === i ? "3px solid var(--mp-c-white)" : "3px solid var(--mp-c-slate600)", cursor: "pointer", padding: 0 }} />
+      ))}
+      {STIFT_BREITEN.map((w, i) => (
+        <button key={"sw" + i} aria-label={"Strichstärke " + STIFT_BREITEN_NAMEN[i]} title={kurz ? "Taste " + (i + 1) : STIFT_BREITEN_NAMEN[i]} onClick={() => onBreite(i)}
+          style={{ width: wb, height: s, minWidth: wb, minHeight: s, borderRadius: 8, background: breite === i ? PAL.slate700 : "transparent", border: "2px solid var(--mp-c-slate600)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
+          <span style={{ display: "inline-block", width: STIFT_BREITEN_VORSCHAU[i][0], height: STIFT_BREITEN_VORSCHAU[i][1], borderRadius: 999, background: PAL.slate200 }} />
+        </button>
+      ))}
+    </span>
+  );
+}
+// <Rechenweg-Stift (Schuelermodus)> – 2D-Canvas ueber der Aufgabenkarte (nur Schueler-Tab „✏️ Übungen“).
+//   Pointer Events + getCoalescedEvents() fuer glatte Linien; pressure (Apple Pencil) skaliert die
+//   Strichbreite; DPR max 2; Koordinaten normalisiert (0–1) -> Resize verzerrt nicht.
+//   pointer-events nur auf der Canvas, nur wenn aktiv; Werkzeugleiste oben rechts im Overlay.
+//   Z-Order: Aufgabenkarte (position:relative) < Overlay (zIndex 2) < Toggle-Reihe (zIndex 3);
+//   Fenster/Modals (zIndex >= 50) ueberdecken Park und Overlay. Der Stift ist KEINE Hilfe –
+//   die 3 gestuften Hilfen je Aufgabe bleiben unveraendert (didakt-ci).
+function RechenwegOverlay({ taskKey, aktiv }) {
+  const boxRef = useRef(null);
+  const canvasRef = useRef(null);
+  const [strokes, setStrokes] = useState(() => inkLaden(taskKey));
+  const strokesRef = useRef(strokes);
+  const [farbe, setFarbe] = useState(0);
+  const [breite, setBreite] = useState(1);
+  const [radier, setRadier] = useState(false);
+  const zieh = useRef(false);
+  const aktStrich = useRef(null);
+  // Persistenz: versionierter Key mp7_ink_v1, keyed je Stunde+Aufgabe; leer -> Key entfernen
+  useEffect(() => {
+    try {
+      const all = JSON.parse(window.localStorage.getItem("mp7_ink_v1") || "null");
+      const auf = (all && all.aufgaben) || {};
+      if (!strokes.length) {
+        if (auf[taskKey] !== undefined) {
+          const rest = Object.assign({}, auf);
+          delete rest[taskKey];
+          if (Object.keys(rest).length) window.localStorage.setItem("mp7_ink_v1", JSON.stringify({ v: 1, aufgaben: rest }));
+          else window.localStorage.removeItem("mp7_ink_v1");
+        }
+      } else {
+        window.localStorage.setItem("mp7_ink_v1", JSON.stringify({ v: 1, aufgaben: Object.assign({}, auf, { [taskKey]: strokes }) }));
+      }
+    } catch (e) {}
+  }, [strokes, taskKey]);
+  // Canvas aufloesen (DPR max 2) + alle Striche neu zeichnen (normalisiert -> px)
+  const neuzeichnen = (liste) => {
+    const cv = canvasRef.current; const box = boxRef.current;
+    if (!cv || !box) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = box.clientWidth; const h = box.clientHeight;
+    if (!w || !h) return;
+    const pw = Math.round(w * dpr); const ph = Math.round(h * dpr);
+    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
+    const ctx = cv.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    const dunkel = !!document.querySelector('[data-mpdark="1"]');
+    const s = w / 600; // Strichstaerke relativ zur Kartenbreite (Referenz 600 px)
+    (liste || []).forEach((str) => {
+      const p = str.p || [];
+      if (!p.length) return;
+      let c = str.c;
+      if (c === PAL.t111827 && dunkel) c = PAL.slate200; // „Schwarz“ im Dunkelmodus lesbar halten
+      ctx.strokeStyle = c; ctx.fillStyle = c;
+      const breitePx = (pr) => Math.max(0.5, STIFT_BREITEN[str.w] * s * (0.6 + 0.8 * (pr == null ? 0.5 : pr)));
+      if (p.length === 1) {
+        ctx.lineWidth = breitePx(p[0][2]);
+        ctx.beginPath(); ctx.arc(p[0][0] * w, p[0][1] * h, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill();
+        return;
+      }
+      for (let i = 1; i < p.length; i++) {
+        ctx.lineWidth = breitePx(p[i][2]);
+        ctx.beginPath(); ctx.moveTo(p[i - 1][0] * w, p[i - 1][1] * h); ctx.lineTo(p[i][0] * w, p[i][1] * h); ctx.stroke();
+      }
+    });
+  };
+  useEffect(() => { strokesRef.current = strokes; neuzeichnen(strokes); });
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || !window.ResizeObserver) return;
+    const ro = new ResizeObserver(() => neuzeichnen(strokesRef.current));
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
+  const pkt = (e) => {
+    const r = boxRef.current.getBoundingClientRect();
+    return inkPkt(e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.pressure);
+  };
+  const koales = (e) => { const l = e.getCoalescedEvents ? e.getCoalescedEvents() : null; return l && l.length ? l : [e]; };
+  const onDown = (e) => {
+    if (!aktiv) return;
+    try { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+    zieh.current = true;
+    const q = pkt(e);
+    if (radier) {
+      const r = boxRef.current.getBoundingClientRect();
+      setStrokes((st) => inkRadier(st, q, STIFT_RADIER_R / r.width));
+      return;
+    }
+    aktStrich.current = { c: STIFT_FARBEN[farbe], w: breite, p: [q] };
+    strokesRef.current = (strokesRef.current || []).concat([aktStrich.current]);
+    setStrokes((st) => st.concat([aktStrich.current]));
+  };
+  const onMove = (e) => {
+    if (!zieh.current || !aktiv) return;
+    const evs = koales(e);
+    if (radier) {
+      const r = boxRef.current.getBoundingClientRect();
+      evs.forEach((ev) => { setStrokes((st) => inkRadier(st, pkt(ev), STIFT_RADIER_R / r.width)); });
+      return;
+    }
+    if (aktStrich.current) evs.forEach((ev) => { aktStrich.current.p.push(pkt(ev)); });
+    neuzeichnen(strokesRef.current); // Live-Vorschub waehrend des Ziehens
+  };
+  const onUp = () => {
+    if (!zieh.current) return;
+    zieh.current = false;
+    aktStrich.current = null;
+    setStrokes((st) => st.slice()); // neuer Array-Ref -> Persistenz-Effekt speichert
+  };
+  const toolBtn = { minWidth: 40, minHeight: 40, borderRadius: 999, border: "2px solid var(--mp-c-slate600)", background: "transparent", cursor: "pointer", fontSize: 16, fontFamily: FONT, padding: "0 8px" };
+  return (
+    <div ref={boxRef} className="mp-noprint" style={{ position: "absolute", inset: 0, borderRadius: 12, zIndex: 2, pointerEvents: "none" }}>
+      <canvas ref={canvasRef}
+        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}
+        style={{ position: "absolute", inset: 0, width: "100%", height: "100%", touchAction: "none", pointerEvents: aktiv ? "auto" : "none", cursor: aktiv ? (radier ? "cell" : "crosshair") : "default" }} />
+      {aktiv && (
+        <div style={{ position: "absolute", top: 6, right: 6, zIndex: 3, pointerEvents: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", maxWidth: "calc(100% - 12px)", background: "var(--mp-surface)", border: "2px solid var(--mp-c-slate300)", borderRadius: 12, padding: "4px 8px", boxShadow: "0 2px 8px rgba(15,23,42,0.25)" }}>
+          {!radier && <StiftPalette gross farbe={farbe} breite={breite} onFarbe={(i) => { setFarbe(i); AE.sfx("click"); }} onBreite={(i) => { setBreite(i); AE.sfx("click"); }} />}
+          <button aria-label="Radiergummi umschalten" aria-pressed={radier} title="🧽 Radiergummi" onClick={() => { setRadier((v) => !v); AE.sfx("click"); }} style={Object.assign({}, toolBtn, radier ? { background: PAL.slate700 } : null)}>🧽</button>
+          <button aria-label="Letzten Strich rückgängig machen" title="↩️ Rückgängig" disabled={!strokes.length} onClick={() => { setStrokes((st) => st.slice(0, -1)); AE.sfx("click"); }} style={Object.assign({}, toolBtn, { opacity: strokes.length ? 1 : 0.45, cursor: strokes.length ? "pointer" : "not-allowed" })}>↩️</button>
+          <button aria-label="Rechenweg komplett löschen" title="🗑️ Alles löschen" disabled={!strokes.length} onClick={() => { setStrokes([]); AE.sfx("close"); }} style={Object.assign({}, toolBtn, { opacity: strokes.length ? 1 : 0.45, cursor: strokes.length ? "pointer" : "not-allowed" })}>🗑️</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Btn({ children, onClick, active, farbe = PAL.amber500, small, disabled, title, className = "", ...rest }) {
   return (
     <button title={title} disabled={disabled} onClick={onClick} className={"mp-btn" + (className ? " " + className : "")} {...rest}
@@ -9065,6 +9248,7 @@ function LessonPanel({ lesson, onClose, onOpenSpecial, pupil, jplan, setJplan, s
   const [luecke, setLuecke] = useState(false);
   const [lueckPrint, setLueckPrint] = useState(false); // Lückentext-Druck (10.11): Hefteintrag als Arbeitsblatt
   const [prog, setProg] = useLocalJSON("mp7_progress", {});
+  const [inkOn, setInkOn] = useState({}); // Rechenweg-Stift je Aufgabe: { "<stunde>-<si>-<ai>": true }
   // V1 Ziel-Ampel: je Klasse/Stunde – { klasse: { stundenId: { d, z: [{f: "g"|"y"|"r"|"", n}] } } }
   const [ampel, setAmpel] = useLocalJSON("mp7_ampel", {});
   const [ampelK, setAmpelK] = useState("7a");
@@ -9494,7 +9678,7 @@ function LessonPanel({ lesson, onClose, onOpenSpecial, pupil, jplan, setJplan, s
               {st.aufgaben.map((a, ai) => {
                 const k = `${akt.id}-${si}-${ai}`;
                 return (
-                  <div key={ai} style={{ border: "2px solid var(--mp-c-slate200)", borderRadius: 12, padding: 12, marginBottom: 10, background: "var(--mp-surface)" }}>
+                  <div key={ai} style={{ border: "2px solid var(--mp-c-slate200)", borderRadius: 12, padding: 12, marginBottom: 10, background: "var(--mp-surface)", position: "relative" }}>
                     <div style={{ fontSize: 14, fontWeight: 700, color: "var(--mp-ink)" }}><b>{si + 1}.{ai + 1}:</b> <RT t={a.frage} /></div>
                     <div style={{ marginTop: 8 }}>
                       {rev(k) >= 1 && <div style={{ background: PAL.blue50, borderLeft: "4px solid var(--mp-c-blue500)", borderRadius: "0 8px 8px 0", padding: "6px 10px", fontSize: 13, marginBottom: 5 }}>
@@ -9510,6 +9694,17 @@ function LessonPanel({ lesson, onClose, onOpenSpecial, pupil, jplan, setJplan, s
                       <Btn small farbe={PAL.green500} disabled={rev(k) >= 3 || rev(k) < 2} onClick={() => open(k, 3)}>✅ Lösung</Btn>
                     </div>
                     {pupil && (
+                      <div style={{ marginTop: 8, position: "relative", zIndex: 3, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <button
+                          aria-label={inkOn[k] ? "Rechenweg ausblenden – Stift einklappen" : "Rechenweg einblenden – mit dem Stift über die Aufgabe zeichnen"}
+                          aria-pressed={!!inkOn[k]}
+                          title="✍️ Rechenweg: handschriftlich auf die Aufgabenkarte zeichnen (keine Hilfe – nur dein eigener Rechenweg)"
+                          onClick={() => { setInkOn((o) => Object.assign({}, o, { [k]: !o[k] })); AE.sfx(inkOn[k] ? "close" : "open"); }}
+                          style={{ minWidth: 44, minHeight: 40, borderRadius: 999, padding: "6px 14px", fontFamily: FONT, fontWeight: 800, fontSize: 13, cursor: "pointer", border: "3px solid", borderColor: PAL.violet700, background: inkOn[k] ? PAL.violet700 : PAL.tfff8ea, color: inkOn[k] ? PAL.white : PAL.orange900, transition: MP_REDUCE_MOTION ? "none" : "all .15s" }}
+                        >✍️ Rechenweg</button>
+                      </div>
+                    )}
+                    {pupil && (
                       <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap", alignItems: "center" }}>
                         <input value={check[k] || ""} onChange={(e) => setCheck((c) => ({ ...c, [k]: e.target.value }))} placeholder="Deine Antwort …"
                           onKeyDown={(e) => { if (e.key === "Enter") pruef(k, a, si); }}
@@ -9520,6 +9715,7 @@ function LessonPanel({ lesson, onClose, onOpenSpecial, pupil, jplan, setJplan, s
                           : <span style={{ color: PAL.amber600, fontWeight: 800, fontSize: 13 }}>{fb[k].teil ? `Teillösung (${fb[k].teil}) – schau noch einmal genau hin` : "Noch nicht ganz – öffne Hilfe 1 und vergleiche. Fehler sind erlaubt!"}</span>)}
                       </div>
                     )}
+                    {pupil && <RechenwegOverlay taskKey={k} aktiv={!!inkOn[k]} />}
                   </div>
                 );
               })}
@@ -11538,6 +11734,15 @@ function BackupTool() {
       const data = {};
       Object.keys(localStorage).forEach((k) => { if (k.indexOf("mp7_") === 0) data[k] = localStorage.getItem(k); });
       const payload = { app: "mathepark7", version: 2, exportiert: new Date().toLocaleString("de-DE"), data };
+      // Rechenweg-Ink zusaetzlich als SVG mitsichern (optional; Import ignoriert das Zusatzfeld)
+      if (data["mp7_ink_v1"]) {
+        try {
+          const ink = JSON.parse(data["mp7_ink_v1"]);
+          const svg = {};
+          Object.keys((ink && ink.aufgaben) || {}).forEach((k2) => { svg[k2] = inkToSvg(ink.aufgaben[k2], 800, 600); });
+          payload.inkSvg = svg;
+        } catch (e) {}
+      }
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a"); a.href = url; a.download = "mathepark7-backup-" + new Date().toISOString().slice(0, 10) + ".json";
@@ -13147,8 +13352,7 @@ function BeamerModal({ lesson, heftEdits, onClose }) {
   const [karoOn, setKaroOn] = useState(false); // V2 Karopapier-Ebene über der Folie
   const [strokes, setStrokes] = useState({}); // V2: { fahnenKey: [ { p: [ [x,y], … ], c: Farbe, w: Breite }, … ] } – Striche je Folie/Ansicht
   // Beamer-Paket (10.11): 6 Stiftfarben (Tasten 1–6), 3 Strichstärken, 🧽 Radiergummi (Taste E, Flächenlöschen per Drag)
-  const STIFT_FARBEN = [PAL.red600, PAL.green700, PAL.blue800, PAL.violet700, PAL.t111827, PAL.orange600b];
-  const STIFT_BREITEN = [1.5, 3.5, 6];
+  // Farben/Stärken/Radier-Radius kommen aus dem gemeinsamen Stift-Werkzeug (STIFT_FARBEN/STIFT_BREITEN/STIFT_RADIER_R, s. o.)
   const [stiftFarbe, setStiftFarbe] = useState(0);
   const [stiftBreite, setStiftBreite] = useState(1);
   const [radierOn, setRadierOn] = useState(false);
@@ -13156,12 +13360,11 @@ function BeamerModal({ lesson, heftEdits, onClose }) {
   const refWin = useRef(null);
   const drawBox = useRef(null);
   const drawing = useRef(false);
-  const RADIER_R = 24; // Radius (px) des Radiergumms beim Flächenlöschen
   const stiftPkt = (e) => { const r = drawBox.current.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10]; };
   const radierWisch = (q) => {
     setStrokes((st) => {
       const alt = st[stiftKey] || [];
-      const neu = alt.filter((s) => !((s.p || []).some((pt) => (pt[0] - q[0]) * (pt[0] - q[0]) + (pt[1] - q[1]) * (pt[1] - q[1]) < RADIER_R * RADIER_R)));
+      const neu = inkRadier(alt, q, STIFT_RADIER_R); // gemeinsame Radier-Logik (Stift-Werkzeug)
       return neu.length === alt.length ? st : Object.assign({}, st, { [stiftKey]: neu });
     });
   };
@@ -13301,16 +13504,7 @@ function BeamerModal({ lesson, heftEdits, onClose }) {
         <Btn small farbe={PAL.red600} active={stiftOn && !radierOn} title="Taste S – zeichnen über der Folie" onClick={() => { setRadierOn(false); setStiftOn((v) => !v); AE.sfx("click"); }}>✏️ Stift</Btn>
         <Btn small farbe={PAL.cyan600} active={radierOn} title="Taste E – Radiergummi: gezogene Striche im Umkreis löschen; Stift (S) schaltet zurück" onClick={() => { const nv = !radierOn; setRadierOn(nv); if (nv) setStiftOn(true); AE.sfx("click"); }}>🧽 Radierer</Btn>
         {stiftOn && !radierOn && (
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-            {STIFT_FARBEN.map((c, i) => (
-              <button key={"sf" + i} aria-label={"Stiftfarbe " + ["Rot", "Grün", "Blau", "Violett", "Schwarz", "Orange"][i]} title={"Taste " + (i + 1)} onClick={() => { setStiftFarbe(i); AE.sfx("click"); }} style={{ width: 27, height: 27, borderRadius: 999, background: c, border: stiftFarbe === i ? "3px solid var(--mp-c-white)" : "3px solid var(--mp-c-slate600)", cursor: "pointer", padding: 0 }} />
-            ))}
-            {STIFT_BREITEN.map((w, i) => (
-              <button key={"sw" + i} aria-label={"Strichstärke " + ["dünn", "mittel", "dick"][i]} onClick={() => { setStiftBreite(i); AE.sfx("click"); }} style={{ width: 32, height: 27, borderRadius: 8, background: stiftBreite === i ? PAL.slate700 : "transparent", border: "2px solid var(--mp-c-slate600)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
-                <span style={{ display: "inline-block", width: [7, 13, 20][i], height: [2, 4, 7][i], borderRadius: 999, background: PAL.slate200 }} />
-              </button>
-            ))}
-          </span>
+          <StiftPalette kurz farbe={stiftFarbe} breite={stiftBreite} onFarbe={(i) => { setStiftFarbe(i); AE.sfx("click"); }} onBreite={(i) => { setStiftBreite(i); AE.sfx("click"); }} />
         )}
         <Btn small farbe={PAL.modeacc} active={karoOn} onClick={() => { setKaroOn((v) => !v); AE.sfx("click"); }}>▦ Karo</Btn>
         {(strokes[stiftKey] || []).length > 0 && <Btn small farbe={PAL.slate500} onClick={() => { setStrokes((st) => Object.assign({}, st, { [stiftKey]: [] })); AE.sfx("click"); }}>🧹 Folie leeren</Btn>}
