@@ -7723,6 +7723,7 @@ const OCR_WORK = 96; // EMNIST-Preprocessing: Arbeits-Canvas
 const OCR_SIZE = 28; // Modell-Input 28x28
 const OCR_BOX = 24; // Symbol-Box im 28er-Bild
 const OCR_STROKE = 2.9; // Ziel-Strichbreite (EMNIST)
+const OCR_CONF_SCHWELLE = 0.5; // 16c: darunter gilt ein Symbol als unsicher -> Operator-Heuristik
 const OCR_MODELL = { geladen: false, layers: null, classes: null, mean: 0.1751, std: 0.3332 };
 const ocrModellLaden = () => {
   if (OCR_MODELL.geladen) return OCR_MODELL;
@@ -7796,6 +7797,107 @@ const ocrLogits = (bild) => {
 };
 // rein: Logits -> [{i, v}] absteigend (Top-k)
 const ocrTopK = (logits, k) => Array.from(logits).map((v, i) => ({ i, v })).sort((a, b) => b.v - a.v).slice(0, k || 1);
+// Softmax-Top-1-Konfidenz (0..1)
+const ocrConf = (logits) => {
+  let max = -Infinity;
+  for (const v of logits) if (v > max) max = v;
+  let sum = 0;
+  for (const v of logits) sum += Math.exp(v - max);
+  return 1 / sum;
+};
+// 16c Heuristik: schmal-hohe Box + Klasse L/I -> Ziffer "1" (bekannte l/1-Verwechslung)
+const ocrHeuristik = (ch, box) => {
+  if (!box) return ch;
+  const bw = Math.max(box.x1 - box.x0, 0.008); // Strichbreite ist in den Punkten nicht enthalten -> Mindestbreite
+  const bh = box.y1 - box.y0;
+  if (bh > 0.08 && bw / bh < 0.34 && (ch === "L" || ch === "I" || ch === "l")) return "1";
+  return ch;
+};
+// 16c: geometrischer Operator-Erkenner auf dem 28x28-Bild (Reihenfolge: Punkt, −, =, /, +)
+const ocrOperator = (bild) => {
+  const S = OCR_SIZE;
+  if (!bild || bild.length !== S * S) return null;
+  const rows = new Float32Array(S); const cols = new Float32Array(S);
+  let total = 0; let r0 = -1, r1 = -1, c0 = -1, c1 = -1;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const v = bild[y * S + x];
+    if (v > 0.3) { rows[y] += v; cols[x] += v; total += v; if (r0 < 0) r0 = y; r1 = y; if (c0 < 0 || x < c0) c0 = x; if (x > c1) c1 = x; }
+  }
+  if (total < 4 || r0 < 0) return null;
+  const bh = r1 - r0 + 1; const bw = c1 - c0 + 1;
+  const cy = (r0 + r1) / 2;
+  if (bh <= 5 && bw <= 5) return cy > S * 0.7 ? "," : "·"; // Punkt: tief = Komma, mittig = Malpunkt
+  const aspect = bw / bh;
+  const band = (arr) => {
+    let max = 0; for (const v of arr) if (v > max) max = v;
+    const b = []; let cur = 0;
+    for (let i = 0; i < arr.length; i++) { if (arr[i] > max * 0.3) { if (!cur) cur = i; } else if (cur) { b.push([cur, i - 1]); cur = 0; } }
+    if (cur) b.push([cur, arr.length - 1]);
+    return b;
+  };
+  const rb = band(rows); const cb = band(cols);
+  if (aspect > 3 && rb.length === 1) return "−";
+  if (aspect > 2.5 && rb.length === 2) return "=";
+  // Plus VOR Schraegstrich: Plus = eine dichte Mitten-Zeile/-Spalte (Massenkontrast), Schraegstrich ist uniform
+  const med = (arr, a, b) => { const v = []; for (let i = a; i <= b; i++) if (arr[i] > 0) v.push(arr[i]); v.sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+  const maxR = Math.max(...rows); const maxC = Math.max(...cols);
+  if (aspect > 0.6 && aspect < 1.8 && rb.length === 1 && cb.length === 1 && bw > 8 && bh > 8) {
+    const rMid = (rb[0][0] + rb[0][1]) / 2; const cMid = (cb[0][0] + cb[0][1]) / 2;
+    if (Math.abs(rMid - S / 2) < 6 && Math.abs(cMid - S / 2) < 6 && maxR > 3 * med(rows, r0, r1) && maxC > 3 * med(cols, c0, c1)) return "+";
+  }
+  if (bh > 10 && aspect < 1.2) { // Schraegstrich: Spalten-Schwerpunkt wandert linear mit der Zeile
+    let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (let y = r0; y <= r1; y++) {
+      if (rows[y] <= 0) continue;
+      let cx = 0;
+      for (let x = 0; x < S; x++) cx += x * bild[y * S + x];
+      cx /= rows[y]; n++; sx += cx; sy += y; sxx += cx * cx; sxy += cx * y;
+    }
+    if (n > 6) { const slope = (n * sxy - sx * sy) / Math.max(1, n * sxx - sx * sx); if (Math.abs(slope) > 0.35) return "/"; }
+  }
+  return null;
+};
+// 16c Layout: Bruchstrich (breite flache Linie) -> "(zaehler)/(nenner)"; kleine erhoehte Symbole -> "^" (Hochzahl)
+const ocrTextFertig = (symbole, chars, strokes, w, h) => {
+  const W = w || 600; const H = h || 600;
+  if (!symbole || !symbole.length) return "";
+  const hoehen = symbole.map((s) => (s.y1 - s.y0) * H).sort((a, b) => a - b);
+  const mh = hoehen[Math.floor(hoehen.length / 2)] || 20;
+  const boxen = (strokes || []).map((s) => {
+    const p = s.p || []; if (!p.length) return null;
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+    p.forEach((q) => { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; });
+    return { x0, y0, x1, y1 };
+  }).filter(Boolean);
+  const balken = boxen.filter((b) => ((b.x1 - b.x0) * W) / Math.max(1, (b.y1 - b.y0) * H) > 4 && (b.y1 - b.y0) * H < mh * 0.5);
+  const used = new Set(); const tokens = [];
+  if (balken.length) {
+    const b = balken[0]; const by = (b.y0 + b.y1) / 2;
+    const grup = (cond) => symbole.map((s, i) => ({ s, i })).filter((t) => cond(t.s) && t.s.x1 > b.x0 - 0.02 && t.s.x0 < b.x1 + 0.02).sort((a, b2) => a.s.x0 - b2.s.x0);
+    const oben = grup((s) => s.y1 < by - 0.15 * mh / H);
+    const unten = grup((s) => s.y0 > by + 0.15 * mh / H);
+    if (oben.length && unten.length) {
+      oben.forEach((t) => used.add(t.i)); unten.forEach((t) => used.add(t.i));
+      tokens.push({ x0: b.x0, x1: b.x1, text: "(" + oben.map((t) => chars[t.i]).join("") + ")/(" + unten.map((t) => chars[t.i]).join("") + ")" });
+    }
+  }
+  const rest = symbole.map((s, i) => ({ s, ch: chars[i], i })).filter((t) => !used.has(t.i)).sort((a, b) => (a.s.x0 - b.s.x0) || (a.s.y0 - b.s.y0));
+  const restTokens = [];
+  rest.forEach((t) => {
+    const hPx = (t.s.y1 - t.s.y0) * H; const cy = (t.s.y0 + t.s.y1) / 2 * H;
+    const last = restTokens[restTokens.length - 1];
+    if (last && hPx < mh * 0.6 && cy < last.cy - mh * 0.25) last.text += "^" + t.ch; // Hochzahl
+    else restTokens.push({ x0: t.s.x0, x1: t.s.x1, cy, text: t.ch });
+  });
+  const alle = tokens.concat(restTokens).sort((a, b) => a.x0 - b.x0);
+  let out = ""; let letzteX1 = null;
+  alle.forEach((t) => {
+    if (letzteX1 != null && (t.x0 - letzteX1) * W > OCR_LEERZEICHEN * mh) out += " ";
+    out += t.text;
+    letzteX1 = t.x1;
+  });
+  return out;
+};
 // Dilation (MaxFilter) + Strichbreiten-Messung fuer das EMNIST-Preprocessing
 const ocrDilate = (ink, W, H, size) => {
   const out = new Float32Array(W * H); const half = Math.floor(size / 2);
@@ -7897,11 +7999,15 @@ function RechenwegOverlay({ taskKey, aktiv, onRecognized }) {
       const m = ocrModellLaden();
       const chars = sym.map((s) => {
         if (!m) return OCR_MOCK_ZEICHEN;
-        const logits = ocrLogits(ocrSymbolBild(s, strokes, w, h));
+        const bild = ocrSymbolBild(s, strokes, w, h);
+        const logits = ocrLogits(bild);
         if (!logits) return OCR_MOCK_ZEICHEN;
-        return m.classes[ocrTopK(logits, 1)[0].i] || OCR_MOCK_ZEICHEN;
+        // 16c: niedrige Konfidenz -> geometrischer Operator; sonst Klasse + l/1-Heuristik
+        const op = ocrConf(logits) < OCR_CONF_SCHWELLE ? ocrOperator(bild) : null;
+        if (op) return op;
+        return ocrHeuristik(m.classes[ocrTopK(logits, 1)[0].i], s);
       });
-      const text = inkAssemblierText(sym, w, h, (s, i) => chars[i]);
+      const text = ocrTextFertig(sym, chars, strokes, w, h);
       if (onRecognized) onRecognized(text);
       AE.sfx("open");
     } catch (e) {
@@ -9933,13 +10039,13 @@ function LessonPanel({ lesson, onClose, onOpenSpecial, pupil, jplan, setJplan, s
                       <Btn small farbe={PAL.green500} disabled={rev(k) >= 3 || rev(k) < 2} onClick={() => open(k, 3)}>✅ Lösung</Btn>
                     </div>
                     {pupil && (
-                      <div style={{ marginTop: 8, position: "relative", zIndex: 3, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <div style={{ marginTop: 8, position: "relative", zIndex: 3, display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", pointerEvents: "none" }}>
                         <button
                           aria-label={inkOn[k] ? "Rechenweg ausblenden – Stift einklappen" : "Rechenweg einblenden – mit dem Stift über die Aufgabe zeichnen"}
                           aria-pressed={!!inkOn[k]}
                           title="✍️ Rechenweg: handschriftlich auf die Aufgabenkarte zeichnen (keine Hilfe – nur dein eigener Rechenweg)"
                           onClick={() => { setInkOn((o) => Object.assign({}, o, { [k]: !o[k] })); AE.sfx(inkOn[k] ? "close" : "open"); }}
-                          style={{ minWidth: 44, minHeight: 40, borderRadius: 999, padding: "6px 14px", fontFamily: FONT, fontWeight: 800, fontSize: 13, cursor: "pointer", border: "3px solid", borderColor: PAL.violet700, background: inkOn[k] ? PAL.violet700 : PAL.tfff8ea, color: inkOn[k] ? PAL.white : PAL.orange900, transition: MP_REDUCE_MOTION ? "none" : "all .15s" }}
+                          style={{ minWidth: 44, minHeight: 40, borderRadius: 999, padding: "6px 14px", fontFamily: FONT, fontWeight: 800, fontSize: 13, cursor: "pointer", border: "3px solid", borderColor: PAL.violet700, background: inkOn[k] ? PAL.violet700 : PAL.tfff8ea, color: inkOn[k] ? PAL.white : PAL.orange900, transition: MP_REDUCE_MOTION ? "none" : "all .15s", pointerEvents: "auto" }}
                         >✍️ Rechenweg</button>
                       </div>
                     )}

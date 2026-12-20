@@ -13,8 +13,9 @@ NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
         "STIFT_BREITEN", "inkPkt", "inkRadier", "inkToSvg",
         "OCR_SYMBOL_ABSTAND", "OCR_LEERZEICHEN", "OCR_MOCK_ZEICHEN",
         "inkSegmentiere", "inkAssemblierText",
-        "OCR_WORK", "OCR_SIZE", "OCR_BOX", "OCR_STROKE",
-        "ocrDilate", "ocrStrokeWidth", "ocrSymbolBild", "ocrTopK"]
+        "OCR_WORK", "OCR_SIZE", "OCR_BOX", "OCR_STROKE", "OCR_CONF_SCHWELLE",
+        "ocrDilate", "ocrStrokeWidth", "ocrSymbolBild", "ocrTopK",
+        "ocrConf", "ocrHeuristik", "ocrOperator", "ocrTextFertig"]
 
 def extract_decls(src, names):
     lines = src.splitlines()
@@ -108,6 +109,25 @@ const top1 = ocrTopK([0.1, 2.5, -1], 1);
 A('ocrTopK: groesstes Logit zuerst', top1[0].i===1 && Math.abs(top1[0].v-2.5)<1e-9);
 A('ocrDilate: 3x3 hebt Zentrum an', ocrDilate(new Float32Array([0,0,0,0,1,0,0,0,0]),3,3,3)[4]===1);
 A('ocrStrokeWidth: Einzellinie ~2', Math.abs(ocrStrokeWidth(new Float32Array([0,1,0,0,1,0,0,1,0]),3,3)-2)<0.01);
+// 16c: Heuristik, Konfidenz, Operatoren (synthetische 28x28-Bilder), Layout (Bruch/Hochzahl)
+A('ocrHeuristik: L schmal+hoch -> 1', ocrHeuristik('L',{x0:0.1,y0:0.4,x1:0.15,y1:0.8})==='1');
+A('ocrHeuristik: L breit -> bleibt L', ocrHeuristik('L',{x0:0.1,y0:0.4,x1:0.3,y1:0.7})==='L');
+A('ocrConf: [2,0] ~ 0.88 (Softmax)', Math.abs(ocrConf([2,0]) - 0.8808) < 0.001);
+const mk = (fn) => { const b = new Float32Array(784); for (let y=0;y<28;y++) for (let x=0;x<28;x++) if (fn(x,y)) b[y*28+x]=1; return b; };
+A('ocrOperator: Minus', ocrOperator(mk((x,y)=> y>=13 && y<=14 && x>=4 && x<=23))==='−');
+A('ocrOperator: Gleich', ocrOperator(mk((x,y)=> (y===10||y===16) && x>=4 && x<=23))==='=');
+A('ocrOperator: Plus', ocrOperator(mk((x,y)=> (y===14 && x>=6 && x<=21) || (x===14 && y>=6 && y<=21)))==='+');
+A('ocrOperator: Schraegstrich', ocrOperator(mk((x,y)=> x===23-y))==='/');
+A('ocrOperator: Punkt Mitte -> Malpunkt', ocrOperator(mk((x,y)=> x>=13 && x<=14 && y>=13 && y<=14))==='·');
+A('ocrOperator: Punkt tief -> Komma', ocrOperator(mk((x,y)=> x>=13 && x<=14 && y>=23 && y<=24))===',');
+A('ocrOperator: Digit-Bild -> null', ocrOperator(mk((x,y)=> x>=10 && x<=17 && y>=6 && y<=21 && (x===10||x===17||y===6||y===21)))===null);
+const bar = [{p:[[0.2,0.5,0.5],[0.5,0.5,0.5]]}];
+const symF = [{x0:0.28,y0:0.35,x1:0.36,y1:0.45},{x0:0.28,y0:0.55,x1:0.36,y1:0.65}];
+A('ocrTextFertig: Bruch', ocrTextFertig(symF, ['2','3'], bar, 600, 600)==='(2)/(3)');
+const symE = [{x0:0.1,y0:0.5,x1:0.2,y1:0.7},{x0:0.22,y0:0.35,x1:0.28,y1:0.45}];
+A('ocrTextFertig: Hochzahl', ocrTextFertig(symE, ['2','3'], [], 600, 600)==='2^3');
+const symS = [{x0:0.1,y0:0.5,x1:0.2,y1:0.7},{x0:0.7,y0:0.5,x1:0.8,y1:0.7}];
+A('ocrTextFertig: grosse Luecke -> Leerzeichen', ocrTextFertig(symS, ['7','1'], [], 600, 600)==='7 1');
 return T;
 """
 

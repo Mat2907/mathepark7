@@ -265,3 +265,29 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - Toolbar überdeckt oben rechts einen kleinen Kartenstreifen – beim Zeichnen dort landen keine Striche
   (Smoke-Test hat das reproduzierbar gezeigt); Toggle bleibt via zIndex 3 klickbar.
 
+## Runde 16c – Schrifterkennung Stufe 3: Operatoren + Layout (Bruch/Hochzahl) + l/1-Heuristik – 20.12.2026 – Branch `feature/ocr-runde16a`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **21.975.519 Bytes, md5 `5d0afb8726053e88e5107d0373c6c51e`**
+- Branch: `feature/ocr-runde16a` (Ausgangsstand = Runde 16b, md5 `322ee422…` – match Changelog).
+
+### Was changed
+- **Operator-Erkennung** `ocrOperator(bild)` (geometrisch auf dem 28×28-Bild; greift bei CNN-Konfidenz < `OCR_CONF_SCHWELLE` = 0,5): Punkt tief → `,`, Punkt mittig → `·`, eine Band + breit → `−`, zwei Bands → `=`, dichte Mitten-Zeile/-Spalte (Massenkontrast > 3× Median) → `+`, lineare Schwerpunkt-Wanderung → `/`. Reihenfolge bewusst: Plus VOR Schraegstrich (Plus-Mittenzeile verzerrt sonst die Steigung).
+- **l/1-Heuristik** `ocrHeuristik(ch, box)`: schmal-hohe Box (bw/bh < 0,34, bw-Mindestbreite 0,008 wegen Strichbreite) + Klasse L/I/l → `1`.
+- **Layout** `ocrTextFertig(symbole, chars, strokes, w, h)`: Bruchstrich (breite flache Linie, Aspekt > 4) → `(Zähler)/(Nenner)`; kleines erhabenes Symbol → `^` (Hochzahl); Leerzeichen-Regel wie gehabt.
+- **Bugfix UX:** Toggle-Reihe bekam `pointerEvents: "none"` (nur der Button `auto`) – die volle Breite der Reihe hatte bisher das Overlay in einer Band blockiert (Smoke reproduzierbar: Strich landete nicht).
+- `ocrConf` (Softmax-Top-1), `OCR_CONF_SCHWELLE`; Handler: pro Symbol Bild → Logits → ggf. Operator → sonst Klasse + Heuristik; Text via `ocrTextFertig`.
+- `tools/logik_tests.py`: NEED + Asserts (Heuristik, Konfidenz, 5 Operator-Bilder synthetisch, Bruch `(2)/(3)`, Hochzahl `2^3`, Leerzeichen) – weiterhin **9/9 Gruppen**.
+
+### Prüf-Suite (alle grün, Log `~/MathePark7-Ausgaben/runde-16b/pruefsuite-log-16c.txt`)
+- round-trip byte-identisch; check2 67/596 + TDZ clean; farbaudit; didakt-ci; fig-audit; **logik 9/9**;
+  **Kontrast AA hell+dunkel**; **babel OK, createElement 3777** (unverändert zu 16b).
+
+### Smoke-Test (live, Log `~/MathePark7-Ausgaben/runde-16b/smoke-log-16c.txt`)
+- Bruch gezeichnet („1“ über Strich über „1“) + „=“ daneben → Antwortfeld = **`(1)/(1)t^Z^Z`**: Bruch-Layout und l/1-Heuristik greifen live („1“ statt „L“); die „=“-Striche lagen zu weit auseinander und wurden einzeln erkannt (beim echten Schreiben einer „=“ verschmelzen sie zu einem Symbol → zwei Bands → „=“). 0 unbekannte pageerrors.
+
+### Trade-offs (ehrlich)
+- Operator-Erkennung ist heuristisch (Regeln auf dem Bitmap), nicht ML – deckt `− = + / · ,` ab; `% × ( )` und komplexe Layouts bleiben offen (16d).
+- l/1-Heuristik kann ein echtes schmales „l“ zur „1“ machen – im Mathe-Kontext (Antworten meist Ziffern) gewollt; Feld bleibt editierbar.
+- Maus-gezeichnete Testfiguren sind grob (CNN lieferte Z/E/J für krakelige „2“) – reale Stift-Eingabe auf dem iPad ist sauberer; Ship-Gate CER-Messung auf echten Samples steht noch aus (16d).
+
