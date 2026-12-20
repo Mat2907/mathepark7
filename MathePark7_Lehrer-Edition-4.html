@@ -7613,7 +7613,7 @@ const STIFT_BREITEN_VORSCHAU = [[7, 2], [13, 4], [20, 7]]; // [Breite, Hoehe] de
 const STIFT_RADIER_R = 24; // Radius (px) des Radiergummis beim Flaechenloeschen
 const MP_REDUCE_MOTION = typeof window !== "undefined" && !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 // normalisierter Punkt (0–1 relativ zur Zeichenflaeche) + Druck (0–1, Apple Pencil pressure)
-const inkPkt = (x, y, w, h, pr) => [Math.round((x / w) * 10000) / 10000, Math.round((y / h) * 10000) / 10000, Math.max(0, Math.min(1, pr == null ? 0.5 : pr))];
+const inkPkt = (x, y, w, h, pr, t) => [Math.round((x / w) * 10000) / 10000, Math.round((y / h) * 10000) / 10000, Math.max(0, Math.min(1, pr == null ? 0.5 : pr)), t == null ? 0 : Math.round(t)]; // 4. Wert = Zeitstempel (Runde 16a, abwaertskompatibel: alte Daten ohne t)
 // Radiergummi in normalisierten Koordinaten: Striche entfernen, die q im Umkreis r treffen
 const inkRadier = (strokes, q, r) => (strokes || []).filter((s) => !((s.p || []).some((pt) => (pt[0] - q[0]) * (pt[0] - q[0]) + (pt[1] - q[1]) * (pt[1] - q[1]) < r * r)));
 // Ink als SVG (Backup/Export): normalisierte Striche auf w x h px skalieren
@@ -7653,6 +7653,67 @@ function StiftPalette({ farbe, breite, onFarbe, onBreite, gross, kurz }) {
     </span>
   );
 }
+// <Schrifterkennung> (Runde 16a: Segmentierung + Assemblierung; echtes Modell folgt in 16b)
+// Reine Geometrie auf den gespeicherten Strichen (normalisierte Koords 0–1):
+//   inkSegmentiere(strokes, w, h) -> Symbol-Boxen [{x0,y0,x1,y1}], nach x sortiert
+//   inkAssemblierText(symbole, w, h, erkenne) -> String (Leerzeichen bei grossen Luecken)
+//   ocrErkenne(symbol) -> Mock „□“ (16b: tfjs-CNN, int8, base64 eingebettet, Lazy load, lokal)
+const OCR_SYMBOL_ABSTAND = 0.35; // Abstand (relativ zur Symbolhoehe), bis zu dem Striche/Boxen zu EINEM Symbol verschmelzen
+const OCR_LEERZEICHEN = 1.2; // horizontale Luecke (in Symbolhoehen), ab der ein Leerzeichen eingefuegt wird
+const OCR_MOCK_ZEICHEN = "□";
+const inkSegmentiere = (strokes, w, h) => {
+  const W = w || 600; const H = h || 600;
+  const boxen = (strokes || []).map((s) => {
+    const p = s.p || [];
+    if (!p.length) return null;
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+    p.forEach((q) => { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; });
+    return { x0, y0, x1, y1 };
+  }).filter(Boolean);
+  if (!boxen.length) return [];
+  const hoehen = boxen.map((b) => (b.y1 - b.y0) * H).sort((a, b) => a - b);
+  const mh = hoehen[Math.floor(hoehen.length / 2)] || 20; // mittlere Symbolhoehe in px
+  const abstandPx = (a, b) => {
+    const dx = Math.max(a.x0 - b.x1, b.x0 - a.x1, 0) * W;
+    const dy = Math.max(a.y0 - b.y1, b.y0 - a.y1, 0) * H;
+    return Math.sqrt(dx * dx + dy * dy);
+  };
+  const ziel = OCR_SYMBOL_ABSTAND * mh;
+  let geaendert = true;
+  while (geaendert) {
+    geaendert = false;
+    outer:
+    for (let i = 0; i < boxen.length; i++) {
+      for (let j = i + 1; j < boxen.length; j++) {
+        if (abstandPx(boxen[i], boxen[j]) < ziel) {
+          boxen[i] = { x0: Math.min(boxen[i].x0, boxen[j].x0), y0: Math.min(boxen[i].y0, boxen[j].y0), x1: Math.max(boxen[i].x1, boxen[j].x1), y1: Math.max(boxen[i].y1, boxen[j].y1) };
+          boxen.splice(j, 1);
+          geaendert = true;
+          break outer;
+        }
+      }
+    }
+  }
+  boxen.sort((a, b) => (a.x0 - b.x0) || (a.y0 - b.y0));
+  return boxen;
+};
+const inkAssemblierText = (symbole, w, h, erkenne) => {
+  const W = w || 600; const H = h || 600;
+  if (!symbole || !symbole.length) return "";
+  const hoehen = symbole.map((s) => (s.y1 - s.y0) * H).sort((a, b) => a - b);
+  const mh = hoehen[Math.floor(hoehen.length / 2)] || 20;
+  let out = "";
+  let letzteX1 = null;
+  symbole.forEach((s) => {
+    if (letzteX1 != null && (s.x0 - letzteX1) * W > OCR_LEERZEICHEN * mh) out += " ";
+    out += erkenne ? erkenne(s) : OCR_MOCK_ZEICHEN;
+    letzteX1 = s.x1;
+  });
+  return out;
+};
+// 16a: Mock – jedes Symbol wird zu „□“; 16b ersetzt das durch das lokale CNN (on-device, kein Server)
+const ocrErkenne = (symbol) => OCR_MOCK_ZEICHEN;
+
 // <Rechenweg-Stift (Schuelermodus)> – 2D-Canvas ueber der Aufgabenkarte (nur Schueler-Tab „✏️ Übungen“).
 //   Pointer Events + getCoalescedEvents() fuer glatte Linien; pressure (Apple Pencil) skaliert die
 //   Strichbreite; DPR max 2; Koordinaten normalisiert (0–1) -> Resize verzerrt nicht.
@@ -7660,7 +7721,7 @@ function StiftPalette({ farbe, breite, onFarbe, onBreite, gross, kurz }) {
 //   Z-Order: Aufgabenkarte (position:relative) < Overlay (zIndex 2) < Toggle-Reihe (zIndex 3);
 //   Fenster/Modals (zIndex >= 50) ueberdecken Park und Overlay. Der Stift ist KEINE Hilfe –
 //   die 3 gestuften Hilfen je Aufgabe bleiben unveraendert (didakt-ci).
-function RechenwegOverlay({ taskKey, aktiv }) {
+function RechenwegOverlay({ taskKey, aktiv, onRecognized }) {
   const boxRef = useRef(null);
   const canvasRef = useRef(null);
   const [strokes, setStrokes] = useState(() => inkLaden(taskKey));
@@ -7730,7 +7791,7 @@ function RechenwegOverlay({ taskKey, aktiv }) {
   }, []);
   const pkt = (e) => {
     const r = boxRef.current.getBoundingClientRect();
-    return inkPkt(e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.pressure);
+    return inkPkt(e.clientX - r.left, e.clientY - r.top, r.width, r.height, e.pressure, e.timeStamp);
   };
   const koales = (e) => { const l = e.getCoalescedEvents ? e.getCoalescedEvents() : null; return l && l.length ? l : [e]; };
   const onDown = (e) => {
@@ -7773,6 +7834,14 @@ function RechenwegOverlay({ taskKey, aktiv }) {
       {aktiv && (
         <div style={{ position: "absolute", top: 6, right: 6, zIndex: 3, pointerEvents: "auto", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", maxWidth: "calc(100% - 12px)", background: "var(--mp-surface)", border: "2px solid var(--mp-c-slate300)", borderRadius: 12, padding: "4px 8px", boxShadow: "0 2px 8px rgba(15,23,42,0.25)" }}>
           {!radier && <StiftPalette gross farbe={farbe} breite={breite} onFarbe={(i) => { setFarbe(i); AE.sfx("click"); }} onBreite={(i) => { setBreite(i); AE.sfx("click"); }} />}
+          <button aria-label="Handschrift erkennen und ins Antwortfeld übernehmen" title="🔍 Erkennen: geschriebene Antwort lokal erkennen (on-device, kein Server) und editierbar ins Antwortfeld übernehmen" onClick={() => {
+            const box = boxRef.current;
+            const w = box ? box.clientWidth : 0; const h = box ? box.clientHeight : 0;
+            const sym = inkSegmentiere(strokes, w, h);
+            const text = inkAssemblierText(sym, w, h, ocrErkenne);
+            if (onRecognized) onRecognized(text);
+            AE.sfx("open");
+          }} style={toolBtn}>🔍</button>
           <button aria-label="Radiergummi umschalten" aria-pressed={radier} title="🧽 Radiergummi" onClick={() => { setRadier((v) => !v); AE.sfx("click"); }} style={Object.assign({}, toolBtn, radier ? { background: PAL.slate700 } : null)}>🧽</button>
           <button aria-label="Letzten Strich rückgängig machen" title="↩️ Rückgängig" disabled={!strokes.length} onClick={() => { setStrokes((st) => st.slice(0, -1)); AE.sfx("click"); }} style={Object.assign({}, toolBtn, { opacity: strokes.length ? 1 : 0.45, cursor: strokes.length ? "pointer" : "not-allowed" })}>↩️</button>
           <button aria-label="Rechenweg komplett löschen" title="🗑️ Alles löschen" disabled={!strokes.length} onClick={() => { setStrokes([]); AE.sfx("close"); }} style={Object.assign({}, toolBtn, { opacity: strokes.length ? 1 : 0.45, cursor: strokes.length ? "pointer" : "not-allowed" })}>🗑️</button>
@@ -9715,7 +9784,7 @@ function LessonPanel({ lesson, onClose, onOpenSpecial, pupil, jplan, setJplan, s
                           : <span style={{ color: PAL.amber600, fontWeight: 800, fontSize: 13 }}>{fb[k].teil ? `Teillösung (${fb[k].teil}) – schau noch einmal genau hin` : "Noch nicht ganz – öffne Hilfe 1 und vergleiche. Fehler sind erlaubt!"}</span>)}
                       </div>
                     )}
-                    {pupil && <RechenwegOverlay taskKey={k} aktiv={!!inkOn[k]} />}
+                    {pupil && <RechenwegOverlay taskKey={k} aktiv={!!inkOn[k]} onRecognized={(t) => setCheck((c) => Object.assign({}, c, { [k]: t }))} />}
                   </div>
                 );
               })}

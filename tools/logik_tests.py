@@ -10,7 +10,9 @@ NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
         "figGgt", "figArc", "numVal", "numEq", "normTxt", "antwortTreffer",
         "checkAntwort", "teileVon", "teilPunkte", "zwSchritte", "stepsFromLösung",
         "resplit", "isoKW", "afbSumOf", "examTotal", "NOTE_TH", "noteZiffer", "noteOfP15",
-        "STIFT_BREITEN", "inkPkt", "inkRadier", "inkToSvg"]
+        "STIFT_BREITEN", "inkPkt", "inkRadier", "inkToSvg",
+        "OCR_SYMBOL_ABSTAND", "OCR_LEERZEICHEN", "OCR_MOCK_ZEICHEN",
+        "inkSegmentiere", "inkAssemblierText", "ocrErkenne"]
 
 def extract_decls(src, names):
     lines = src.splitlines()
@@ -83,11 +85,20 @@ A('noteZiffer(0,30)=6', noteZiffer(0,30)==='6'); A('noteZiffer(15,0)=6 (maxP=0)'
 A('noteOfP15(13)=1', noteOfP15(13)==='1'); A('noteOfP15(10)=2', noteOfP15(10)==='2'); A('noteOfP15(7)=3', noteOfP15(7)==='3');
 A('noteOfP15(4)=4', noteOfP15(4)==='4'); A('noteOfP15(1)=5', noteOfP15(1)==='5'); A('noteOfP15(0)=6', noteOfP15(0)==='6');
 // Rechenweg-Ink (Stift-Werkzeug): normalisierte Punkte, Radiergummi, SVG-Export
-A('inkPkt(50,25,100,50,0.8)=[0.5,0.5,0.8]', JSON.stringify(inkPkt(50,25,100,50,0.8))===JSON.stringify([0.5,0.5,0.8]));
-A('inkPkt ohne Druck = 0.5', inkPkt(0,0,10,10,null)[2]===0.5);
+A('inkPkt(50,25,100,50,0.8,1700)=[0.5,0.5,0.8,1700]', JSON.stringify(inkPkt(50,25,100,50,0.8,1700))===JSON.stringify([0.5,0.5,0.8,1700]));
+A('inkPkt ohne Druck/Zeit: pr=0.5, t=0', inkPkt(0,0,10,10,null)[2]===0.5 && inkPkt(0,0,10,10,null)[3]===0);
 A('inkRadier entfernt nur getroffene Striche', inkRadier([{p:[[0.5,0.5,0.5]]},{p:[[0.1,0.1,0.5]]}],[0.5,0.5],0.05).length===1);
 A('inkToSvg enthaelt polyline mit Punkten', inkToSvg([{c:"#dc2626",w:1,p:[[0,0,0.5],[1,1,0.5]]}],800,600).indexOf('<polyline points="0,0 800,600"')>=0);
 A('inkToSvg leer = nur svg-Tags', inkToSvg([],800,600).indexOf('<polyline')===-1);
+// 16a Schrifterkennung: Segmentierung + Assemblierung (Mock „□“)
+const seg2 = inkSegmentiere([{p:[[0.10,0.40,0.5],[0.12,0.60,0.5]]},{p:[[0.50,0.40,0.5],[0.52,0.60,0.5]]}], 600, 600);
+A('inkSegmentiere: 2 entfernte Striche = 2 Symbole', seg2.length===2);
+const seg1 = inkSegmentiere([{p:[[0.10,0.40,0.5],[0.12,0.60,0.5]]},{p:[[0.125,0.40,0.5],[0.15,0.60,0.5]]}], 600, 600);
+A('inkSegmentiere: 2 nahe Striche = 1 Symbol', seg1.length===1);
+A('Assemblier: grosse Luecke -> Leerzeichen', inkAssemblierText(seg2,600,600,ocrErkenne)==='□ □');
+A('Assemblier: kleine Luecke -> kein Leerzeichen', inkAssemblierText(seg1,600,600,ocrErkenne)==='□');
+A('Assemblier: leer = ""', inkAssemblierText([],600,600,ocrErkenne)==='');
+A('ocrErkenne Mock = □', ocrErkenne({x0:0,y0:0,x1:1,y1:1})==='□');
 return T;
 """
 

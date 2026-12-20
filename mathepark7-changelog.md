@@ -184,3 +184,41 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   String an `openStation`, das einen Stations-Objekt erwartet – „öffnen →“ aus der Suche wirft daher
   upstream einen TypeError. Parkplan-Route funktioniert.
 
+## Runde 16a – Schrifterkennung Stufe 1: Segmentierung + Assemblierung + „🔍 Erkennen" (Mock) – 20.12.2026 – Branch `feature/ocr-runde16a`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **19.628.895 Bytes, md5 `2be89217456ea5fb9e8e1905da83316d`**
+- Branch: `feature/ocr-runde16a` (nie direkt auf main; Ausgangsstand = Runde 15, md5 `570257d8…` – match Changelog).
+- Konzept: `mathepark7-schrifterkennung-konzept.md` (Branch `vibe/konzept-schrifterkennung`).
+
+### Was changed (16a – noch KEIN Modell, Mock „□“)
+- Neues Modul `// <Schrifterkennung>`: reine Geometrie-Funktionen `inkSegmentiere(strokes, w, h)`
+  (Striche → Symbol-Boxen per agglomerativem Abstands-Merge, Schwelle `OCR_SYMBOL_ABSTAND` relativ zur
+  mittleren Symbolhöhe, sortiert nach x) und `inkAssemblierText(symbole, w, h, erkenne)`
+  (Leerzeichen ab `OCR_LEERZEICHEN` Lücken) sowie `ocrErkenne` = Mock „□“ (Modell folgt 16b).
+- `inkPkt` um 4. Wert `t` (Zeitstempel) erweitert – abwärtskompatibel (alte Daten ohne t ok;
+  `inkToSvg`/`inkRadier`/Canvas nutzen nur x,y,pr). Persistenz bleibt `mp7_ink_v1`.
+- RechenwegOverlay: neuer Toolbar-Button **„🔍 Erkennen"** (≥ 40 px, aria-label, PAL-Tokens) –
+  segmentiert die Striche der Karte, assembliert Text und übergibt ihn via neuem Prop `onRecognized`.
+- LessonPanel: `onRecognized` setzt das Ergebnis **ersetzend** in `check[k]` (Antwortfeld) –
+  editierbar, „✅ Prüfen" läuft unverändert über `checkAntwort`. Nie Auto-Submit.
+- `tools/logik_tests.py`: NEED um `OCR_*`/`inkSegmentiere`/`inkAssemblierText`/`ocrErkenne` erweitert,
+  Gruppe 9 um Segmentierungs-/Assemblier-/Timestamp-Asserts ergänzt (weiterhin exakt 9 Gruppen).
+
+### Prüf-Suite (alle grün, Log `~/MathePark7-Ausgaben/runde-16a/pruefsuite-log.txt`)
+- round-trip byte-identisch; check2 67/596 + Modul-Guard + TDZ clean; farbaudit (100 % Token-Abdeckung);
+  didakt-ci (Erkennen ist Eingabe, keine Hilfe – 3 Hilfen je Aufgabe unverändert); fig-audit;
+  **logik-tests 9/9**; **kontrast WCAG AA hell UND dunkel**; **babel OK, createElement 3773**
+  (Runde 15: 3772 – +1 durch den Erkennen-Button, erwartet).
+
+### Smoke-Test (Playwright/Chromium live, Log `~/MathePark7-Ausgaben/runde-16a/smoke-log.txt`)
+- Zwei Striche mit großer Lücke gezeichnet → in `mp7_ink_v1` mit Zeitstempel (4. Wert) gespeichert;
+  Klick auf „🔍 Erkennen" → Antwortfeld = `□ □` (2 Symbole + Leerzeichen). 0 unbekannte pageerrors.
+
+### Trade-offs
+- Mock „□“ statt Erkennung: 16a liefert nur Segmentierung/Leerzeichen-Logik + UI; das Modell kommt in 16b.
+- `onRecognized` **ersetzt** den Antwortfeld-Inhalt (nicht anhängen) – bewusst predictable; SuS können
+  vorher Getipptes korrigieren bzw. danach editieren.
+- Sortierung der Symbole aktuell nach x (links→rechts); mehrzeilige Antworten/Brüche brauchen die
+  Layout-Stufe aus 16c.
+
