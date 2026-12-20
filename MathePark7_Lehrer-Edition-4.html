@@ -7813,7 +7813,29 @@ const ocrHeuristik = (ch, box) => {
   if (bh > 0.08 && bw / bh < 0.34 && (ch === "L" || ch === "I" || ch === "l")) return "1";
   return ch;
 };
-// 16c: geometrischer Operator-Erkenner auf dem 28x28-Bild (Reihenfolge: Punkt, −, =, /, +)
+// 16d: 8-Nachbarn-Komponenten auf dem Bitmap (fuer %: 2 Punkte + Diagonale)
+const ocrKomponenten = (bild, S) => {
+  const seen = new Uint8Array(S * S); const out = [];
+  for (let i = 0; i < S * S; i++) {
+    if (bild[i] <= 0.3 || seen[i]) continue;
+    const stack = [i]; seen[i] = 1;
+    let area = 0, sx = 0, sy = 0;
+    while (stack.length) {
+      const j = stack.pop(); area++;
+      const y = Math.floor(j / S); const x = j % S;
+      sx += x; sy += y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const yy = y + dy; const xx = x + dx;
+        if (yy < 0 || yy >= S || xx < 0 || xx >= S) continue;
+        const k = yy * S + xx;
+        if (bild[k] > 0.3 && !seen[k]) { seen[k] = 1; stack.push(k); }
+      }
+    }
+    out.push({ area, cx: sx / area, cy: sy / area });
+  }
+  return out;
+};
+// 16c/16d: geometrischer Operator-Erkenner auf dem 28x28-Bild (Reihenfolge: Punkt, −, =, +, Klammern, %, ×, /)
 const ocrOperator = (bild) => {
   const S = OCR_SIZE;
   if (!bild || bild.length !== S * S) return null;
@@ -7845,7 +7867,41 @@ const ocrOperator = (bild) => {
     const rMid = (rb[0][0] + rb[0][1]) / 2; const cMid = (cb[0][0] + cb[0][1]) / 2;
     if (Math.abs(rMid - S / 2) < 6 && Math.abs(cMid - S / 2) < 6 && maxR > 3 * med(rows, r0, r1) && maxC > 3 * med(cols, c0, c1)) return "+";
   }
-  if (bh > 10 && aspect < 1.2) { // Schraegstrich: Spalten-Schwerpunkt wandert linear mit der Zeile
+  // 16d Klammern: hoch+schmal mit schwankendem Zeilen-Schwerpunkt (Kruemmung) – ein Strich wie "1" hat sdCx ~ 0
+  if (aspect < 0.65 && bh > S * 0.55) {
+    const cxs = [];
+    for (let y = r0; y <= r1; y++) {
+      if (rows[y] <= 0) continue;
+      let cx = 0;
+      for (let x = 0; x < S; x++) cx += x * bild[y * S + x];
+      cxs.push(cx / rows[y]);
+    }
+    const mean = cxs.reduce((a, b) => a + b, 0) / cxs.length;
+    const sd = Math.sqrt(cxs.reduce((a, v) => a + (v - mean) * (v - mean), 0) / cxs.length);
+    if (sd > 1.5) return mean < S / 2 ? "(" : ")";
+  }
+  // 16d %: zwei kleine Komponenten in gegenueberliegenden Ecken + eine grosse (Diagonale) – VOR ×/ weil % enthaelt auch eine Diagonale
+  const comps = ocrKomponenten(bild, S);
+  if (comps.length === 3) {
+    const klein = comps.filter((c) => c.area <= 9);
+    const gross = comps.filter((c) => c.area > 9);
+    if (klein.length === 2 && gross.length === 1) {
+      const tl = klein.find((c) => c.cx < S / 2 && c.cy < S / 2);
+      const br = klein.find((c) => c.cx >= S / 2 && c.cy >= S / 2);
+      if (tl && br) return "%";
+    }
+  }
+  if (bh > 10 && aspect < 1.2) { // Diagonale: × hat breite Zeilen-Spannweite (zwei Aeste), / ist schmal
+    const spreads = [];
+    for (let y = r0; y <= r1; y++) {
+      if (rows[y] <= 0) continue;
+      let xmin = S, xmax = 0;
+      for (let x = 0; x < S; x++) if (bild[y * S + x] > 0.3) { if (x < xmin) xmin = x; if (x > xmax) xmax = x; }
+      spreads.push(xmax - xmin);
+    }
+    const sm = spreads.reduce((a, v) => a + v, 0) / spreads.length;
+    const ssd = Math.sqrt(spreads.reduce((a, v) => a + (v - sm) * (v - sm), 0) / spreads.length);
+    if (ssd > 5) return "×";
     let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
     for (let y = r0; y <= r1; y++) {
       if (rows[y] <= 0) continue;
@@ -7997,16 +8053,17 @@ function RechenwegOverlay({ taskKey, aktiv, onRecognized }) {
       const w = box ? box.clientWidth : 0; const h = box ? box.clientHeight : 0;
       const sym = inkSegmentiere(strokes, w, h);
       const m = ocrModellLaden();
-      const chars = sym.map((s) => {
-        if (!m) return OCR_MOCK_ZEICHEN;
+      const chars = [];
+      for (const s of sym) {
+        if (!m) { chars.push(OCR_MOCK_ZEICHEN); continue; }
         const bild = ocrSymbolBild(s, strokes, w, h);
         const logits = ocrLogits(bild);
-        if (!logits) return OCR_MOCK_ZEICHEN;
-        // 16c: niedrige Konfidenz -> geometrischer Operator; sonst Klasse + l/1-Heuristik
+        if (!logits) { chars.push(OCR_MOCK_ZEICHEN); continue; }
+        // 16c/16d: niedrige Konfidenz -> geometrischer Operator; sonst Klasse + l/1-Heuristik
         const op = ocrConf(logits) < OCR_CONF_SCHWELLE ? ocrOperator(bild) : null;
-        if (op) return op;
-        return ocrHeuristik(m.classes[ocrTopK(logits, 1)[0].i], s);
-      });
+        chars.push(op || ocrHeuristik(m.classes[ocrTopK(logits, 1)[0].i], s));
+        await new Promise((r) => setTimeout(r, 0)); // 16d: UI bleibt zwischen Symbolen responsiv
+      }
       const text = ocrTextFertig(sym, chars, strokes, w, h);
       if (onRecognized) onRecognized(text);
       AE.sfx("open");

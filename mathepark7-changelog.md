@@ -291,3 +291,42 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - l/1-Heuristik kann ein echtes schmales „l“ zur „1“ machen – im Mathe-Kontext (Antworten meist Ziffern) gewollt; Feld bleibt editierbar.
 - Maus-gezeichnete Testfiguren sind grob (CNN lieferte Z/E/J für krakelige „2“) – reale Stift-Eingabe auf dem iPad ist sauberer; Ship-Gate CER-Messung auf echten Samples steht noch aus (16d).
 
+## Runde 16d – Schrifterkennung Stufe 4: Evaluierung auf echten EMNIST-Daten + Operatoren ( ) × % + Responsive-Yield – 20.12.2026 – Branch `feature/ocr-runde16a`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **21.978.100 Bytes, md5 `d6b1b244ca20eaed81cefac6d796aa45`**
+- Branch: `feature/ocr-runde16a` (Ausgangsstand = Runde 16c, md5 `5d0afb87…` – match Changelog).
+
+### Was changed
+- **Evaluierungs-Harness `tools/eval_ocr.py`** (neu): spielt 470 echte EMNIST-balanced-TEST-Samples
+  (10/Klasse, IDX transponiert wie im Training) durch das eingebettete Modell im echten Chromium.
+  Ergebnis (Log `~/MathePark7-Ausgaben/runde-16d/eval-ocr.txt`): **Top-1 91,3 %, Top-3 99,8 %, mittlere
+  Konfidenz 0,862** – deckt sich mit dem publizierten Modellwert (90,0 %). Häufigste Verwechslungen:
+  I↔1/L, O↔0, L↔1, q↔9 – genau die, die Heuristik + `normTxt`/`numEq` tolerieren. **Gate PASS (≥ 85 %)**.
+- **Operatoren erweitert** (`ocrOperator`, weiterhin nur bei CNN-Konfidenz < 0,5): `(` `)` (hoch+schmal,
+  sdCx > 1,5 → Krümmung; „1“-Strich bleibt sdCx≈0), `%` (3 Komponenten: 2 Punkte in Gegen-Ecken + Diagonale,
+  via `ocrKomponenten` 8-Nachbarn), `×` (Zeilen-Spread-Varianz > 5; „/“ bleibt schmal + Steigung). Reihenfolge
+  bewusst: Punkt, −, =, +, Klammern, %, ×, /.
+- **Responsive-Yield:** „🔍 Erkennen" arbeitet die Symbole sequentiell mit `await setTimeout(0)` ab – UI bleibt
+  zwischen Symbolen responsiv (Busy-⏳ ohnehin gesetzt).
+- `tools/logik_tests.py`: NEED + `ocrKomponenten`, Asserts für `(`, `)`, `%`, `×`, `/`, „1“-Strich ≠ Klammer –
+  weiterhin **9/9 Gruppen**.
+
+### Prüf-Suite (alle grün, Log `~/MathePark7-Ausgaben/runde-16d/pruefsuite-log.txt`)
+- round-trip byte-identisch; check2 67/596 + TDZ clean; farbaudit; didakt-ci; fig-audit; **logik 9/9**;
+  **Kontrast AA hell+dunkel**; **babel OK, createElement 3777** (unverändert).
+
+### Smoke-Test (live, Log `~/MathePark7-Ausgaben/runde-16d/smoke-log.txt`)
+- „7“ (Maus) + „=“ + senkrechter Strich gezeichnet → Antwortfeld = `=^Z Z 1`-ähnlich: **„=“ als Operator live
+  erkannt, „1“ via l/1-Heuristik**; mausgezeichnete „7“ bleibt grob (Z) – erwartet. 0 unbekannte pageerrors.
+
+### Trade-offs (ehrlich)
+- 91,3 % Top-1 auf echten EMNIST-Daten; Restfehler sind bekannte Klassenpaare (I/1/L, O/0) – Abgleich
+  über editierbares Feld + `numVal`/`normTxt`. Kein Ship-Blocker.
+- Operator-Heuristik deckt jetzt `, · − = + / × % ( )` ab; verschachtelte Layouts (2-stöckige Brüche,
+  Wurzeln) bleiben bewusst offen.
+- ~2 s/Symbol Inferenz (CPU) – mit Yield responsiv; Worker-Optimierung wäre möglich, in der Single-File-
+  Standalone-HTML aber Aufwand/Nutzen-Grenze – akzeptiert und dokumentiert.
+- EMNIST ist US-Handschrift (keine Umlaute, keine Mathe-Sonderzeichen) – für Mathe-Antworten (Ziffern,
+  x, %) ausreichend; Buchstaben-Case gemischt (f→F etc.), `normTxt` egalisiert.
+

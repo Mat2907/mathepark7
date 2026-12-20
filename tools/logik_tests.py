@@ -15,7 +15,7 @@ NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
         "inkSegmentiere", "inkAssemblierText",
         "OCR_WORK", "OCR_SIZE", "OCR_BOX", "OCR_STROKE", "OCR_CONF_SCHWELLE",
         "ocrDilate", "ocrStrokeWidth", "ocrSymbolBild", "ocrTopK",
-        "ocrConf", "ocrHeuristik", "ocrOperator", "ocrTextFertig"]
+        "ocrConf", "ocrHeuristik", "ocrOperator", "ocrTextFertig", "ocrKomponenten"]
 
 def extract_decls(src, names):
     lines = src.splitlines()
@@ -128,6 +128,17 @@ const symE = [{x0:0.1,y0:0.5,x1:0.2,y1:0.7},{x0:0.22,y0:0.35,x1:0.28,y1:0.45}];
 A('ocrTextFertig: Hochzahl', ocrTextFertig(symE, ['2','3'], [], 600, 600)==='2^3');
 const symS = [{x0:0.1,y0:0.5,x1:0.2,y1:0.7},{x0:0.7,y0:0.5,x1:0.8,y1:0.7}];
 A('ocrTextFertig: grosse Luecke -> Leerzeichen', ocrTextFertig(symS, ['7','1'], [], 600, 600)==='7 1');
+// 16d: Klammern, %, × (synthetische 28x28-Bilder)
+const arcL = mk((x,y)=> y>=4 && y<=23 && Math.abs(x - (14 - 8*Math.sqrt(Math.max(0,1-((y-14)/10)**2)))) < 1.2);
+const arcR = mk((x,y)=> y>=4 && y<=23 && Math.abs(x - (14 + 8*Math.sqrt(Math.max(0,1-((y-14)/10)**2)))) < 1.2);
+A('ocrOperator: ( und )', ocrOperator(arcL)==='(' && ocrOperator(arcR)===')');
+A('ocrOperator: senkrechter Strich ist KEINE Klammer', ocrOperator(mk((x,y)=> x===14 && y>=4 && y<=23))===null);
+const prozent = mk((x,y)=> x===23-y || (x>=5&&x<=6&&y>=5&&y<=6) || (x>=21&&x<=22&&y>=21&&y<=22));
+A('ocrOperator: %', ocrOperator(prozent)==='%');
+const kreuz = mk((x,y)=> Math.abs(x-y)<1.2 || Math.abs(x-(27-y))<1.2);
+A('ocrOperator: × (beide Diagonalen)', ocrOperator(kreuz)==='×');
+A('ocrOperator: / bleibt /', ocrOperator(mk((x,y)=> x===23-y))==='/');
+A('ocrKomponenten: % hat 3 Komponenten', ocrKomponenten(prozent,28).length===3);
 return T;
 """
 
