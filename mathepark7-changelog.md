@@ -222,3 +222,46 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - Sortierung der Symbole aktuell nach x (links→rechts); mehrzeilige Antworten/Brüche brauchen die
   Layout-Stufe aus 16c.
 
+## Runde 16b – Schrifterkennung Stufe 2: echtes on-device-Modell (CharNet/EMNIST) – 20.12.2026 – Branch `feature/ocr-runde16a`
+
+- Datei: `MathePark7_Lehrer-Edition-4.html`
+- **21.969.726 Bytes, md5 `c43f6f57b3eb5012ca879c231b0c0c98`**
+- Branch: `feature/ocr-runde16a` (nie direkt auf main; Ausgangsstand = Runde 16a, md5 `2be89217…` – match Changelog).
+- Größenbudget eingehalten: < 25 MB (21,97 MB).
+
+### Was changed
+- **Modell lokal eingebettet:** CharNet (CNN, EMNIST balanced, 47 Klassen, ~437k Parameter, test_acc 90,0 %,
+  top-3 99,4 %), MIT © Omair446/handwritten-character-recognition. Gewichte (1.747.388 B float32) base64
+  (~2,33 MB) in einem eigenen `<script data-mp7-ocr>`-Block vor dem Babel-Block – die Extraktions-/Rebuild-
+  Pipeline bleibt byte-identisch (Block liegt im „before"-Teil; `tools/inject_ocr_model.py`, idempotent).
+  **Kein Server, kein CDN zur Laufzeit** – 100 % on-device (DSGVO/offline-first).
+- **Inferenz in Vanilla-JS** (kein tfjs nötig): `ocrConv`/`ocrMaxpool`/`ocrDense`/`ocrLogits` adaptiert aus
+  `docs/charnet.js` (MIT), Lazy load + Dekode erst beim ersten „🔍 Erkennen“ (`ocrModellLaden`).
+- **EMNIST-Preprocessing portiert:** `ocrSymbolBild(sym, strokes, w, h)` rendert die Symbol-Box auf 96×96,
+  crop/thicken (`ocrDilate`, `ocrStrokeWidth` Ziel ~2,9 px), Downscale auf 24×24 in 28×28 → Float32Array(784).
+- `inkAssemblierText` reicht jetzt den Symbol-Index an den Erkenner durch; „🔍 Erkennen“ ist async mit
+  Busy-State (⏳, disabled), Ergebnis landet weiter editierbar im Antwortfeld (`onRecognized` → `check[k]`),
+  nie Auto-Submit. Fallback ohne Modell: „□“.
+- Debug-/Test-Hook `window.__MP7_OCR_DEBUG__` (lazy, damit logik-Extraktion nicht stolpert).
+- `tools/logik_tests.py`: NEED um `OCR_WORK/SIZE/BOX/STROKE`, `ocrDilate`, `ocrStrokeWidth`, `ocrSymbolBild`,
+  `ocrTopK`; Asserts in Gruppe 9 (Symbol-Bild 784/Tinte, Top-k, Dilation, Strichbreite) – weiterhin **9/9 Gruppen**.
+
+### Prüf-Suite (alle grün, Log `~/MathePark7-Ausgaben/runde-16b/pruefsuite-log.txt`)
+- round-trip byte-identisch (Modell-Block überlebt Rebuild); check2 67/596 + Guard + TDZ clean; farbaudit;
+  didakt-ci; fig-audit; **logik 9/9**; **Kontrast AA hell+dunkel**; **babel OK, createElement 3777**
+  (16a: 3773, +4 durch Modell-Modul/Hook, erwartet).
+
+### Smoke-Test (Playwright/Chromium live, Log `~/MathePark7-Ausgaben/runde-16b/smoke-log.txt`)
+- Modell im HTML verifiziert (47 Klassen, 2.329.852 base64-Zeichen). „7“ + „1“ gezeichnet → 3 Striche
+  segmentieren zu 2 Symbolen; Top-3: Symbol 1 = **7:4.1** (klar), Symbol 2 = L:4.3 / 1:2.8 / I:2.4;
+  Klick „🔍 Erkennen“ → Antwortfeld = **„7 L“** in ~4,7 s (inkl. Modell-Dekode). 0 unbekannte pageerrors.
+
+### Trade-offs (ehrlich)
+- 90 % Top-1 (EMNIST balanced): senkrechter Strich „1“ landet als „L“ (top-3 enthält „1“) – das Feld ist
+  editierbar, `normTxt`/`numEq` fangen l/1-I/0-O-Fälle tolerant ab. Heuristik + Operatoren (+ − = · % …)
+  sind **16c**.
+- Datei wächst um ~2,34 MB (base64-Gewichte) auf 21,97 MB – Budget < 25 MB eingehalten, dafür kein Lazy-Fetch.
+- Inferenz ~2 s/Symbol (CPU, Vanilla-JS) – für kurze Antworten ok; Optimierung (SIMD/Worker) optional.
+- Toolbar überdeckt oben rechts einen kleinen Kartenstreifen – beim Zeichnen dort landen keine Striche
+  (Smoke-Test hat das reproduzierbar gezeigt); Toggle bleibt via zIndex 3 klickbar.
+

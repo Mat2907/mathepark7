@@ -12,7 +12,9 @@ NEED = ["pick", "ri", "fmtN", "plainRT", "typo", "TEILB", "sup", "supS", "deF",
         "resplit", "isoKW", "afbSumOf", "examTotal", "NOTE_TH", "noteZiffer", "noteOfP15",
         "STIFT_BREITEN", "inkPkt", "inkRadier", "inkToSvg",
         "OCR_SYMBOL_ABSTAND", "OCR_LEERZEICHEN", "OCR_MOCK_ZEICHEN",
-        "inkSegmentiere", "inkAssemblierText", "ocrErkenne"]
+        "inkSegmentiere", "inkAssemblierText",
+        "OCR_WORK", "OCR_SIZE", "OCR_BOX", "OCR_STROKE",
+        "ocrDilate", "ocrStrokeWidth", "ocrSymbolBild", "ocrTopK"]
 
 def extract_decls(src, names):
     lines = src.splitlines()
@@ -95,10 +97,17 @@ const seg2 = inkSegmentiere([{p:[[0.10,0.40,0.5],[0.12,0.60,0.5]]},{p:[[0.50,0.4
 A('inkSegmentiere: 2 entfernte Striche = 2 Symbole', seg2.length===2);
 const seg1 = inkSegmentiere([{p:[[0.10,0.40,0.5],[0.12,0.60,0.5]]},{p:[[0.125,0.40,0.5],[0.15,0.60,0.5]]}], 600, 600);
 A('inkSegmentiere: 2 nahe Striche = 1 Symbol', seg1.length===1);
-A('Assemblier: grosse Luecke -> Leerzeichen', inkAssemblierText(seg2,600,600,ocrErkenne)==='□ □');
-A('Assemblier: kleine Luecke -> kein Leerzeichen', inkAssemblierText(seg1,600,600,ocrErkenne)==='□');
-A('Assemblier: leer = ""', inkAssemblierText([],600,600,ocrErkenne)==='');
-A('ocrErkenne Mock = □', ocrErkenne({x0:0,y0:0,x1:1,y1:1})==='□');
+A('Assemblier: grosse Luecke -> Leerzeichen', inkAssemblierText(seg2,600,600,()=>'□')==='□ □');
+A('Assemblier: kleine Luecke -> kein Leerzeichen', inkAssemblierText(seg1,600,600,()=>'□')==='□');
+A('Assemblier: leer = ""', inkAssemblierText([],600,600,()=>'□')==='');
+// 16b Modell-Preprocessing/Inferenz (rein): Symbol -> 28x28-Bild, Top-k, Dilation
+const bild = ocrSymbolBild({x0:0.1,y0:0.4,x1:0.2,y1:0.6}, [{p:[[0.12,0.42,0.5],[0.14,0.58,0.5]], w:1, c:'#000'}], 600, 600);
+A('ocrSymbolBild: 784 Werte, Tinte > 0', bild.length===784 && Array.from(bild).reduce((a,b)=>a+b,0) > 1);
+A('ocrSymbolBild: leeres Symbol -> Summe 0', Array.from(ocrSymbolBild({x0:0.1,y0:0.4,x1:0.2,y1:0.6}, [], 600, 600)).reduce((a,b)=>a+b,0)===0);
+const top1 = ocrTopK([0.1, 2.5, -1], 1);
+A('ocrTopK: groesstes Logit zuerst', top1[0].i===1 && Math.abs(top1[0].v-2.5)<1e-9);
+A('ocrDilate: 3x3 hebt Zentrum an', ocrDilate(new Float32Array([0,0,0,0,1,0,0,0,0]),3,3,3)[4]===1);
+A('ocrStrokeWidth: Einzellinie ~2', Math.abs(ocrStrokeWidth(new Float32Array([0,1,0,0,1,0,0,1,0]),3,3)-2)<0.01);
 return T;
 """
 
