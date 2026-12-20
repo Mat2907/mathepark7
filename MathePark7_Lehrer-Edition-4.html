@@ -7675,8 +7675,8 @@ const inkSegmentiere = (strokes, w, h) => {
     return { x0, y0, x1, y1 };
   }).filter(Boolean);
   if (!boxen.length) return [];
-  const hoehen = boxen.map((b) => (b.y1 - b.y0) * H).sort((a, b) => a - b);
-  const mh = hoehen[Math.floor(hoehen.length / 2)] || 20; // mittlere Symbolhoehe in px
+  const hoehen = boxen.map((b) => (b.y1 - b.y0) * H).filter((v) => v > 2).sort((a, b) => a - b); // 16d: Nullhoehen (waagerechte Striche) ausnehmen
+  const mh = hoehen.length ? hoehen[Math.floor(hoehen.length / 2)] : 20; // mittlere Symbolhoehe in px
   const abstandPx = (a, b) => {
     const dx = Math.max(a.x0 - b.x1, b.x0 - a.x1, 0) * W;
     const dy = Math.max(a.y0 - b.y1, b.y0 - a.y1, 0) * H;
@@ -7917,8 +7917,8 @@ const ocrOperator = (bild) => {
 const ocrTextFertig = (symbole, chars, strokes, w, h) => {
   const W = w || 600; const H = h || 600;
   if (!symbole || !symbole.length) return "";
-  const hoehen = symbole.map((s) => (s.y1 - s.y0) * H).sort((a, b) => a - b);
-  const mh = hoehen[Math.floor(hoehen.length / 2)] || 20;
+  const hoehen = symbole.map((s) => (s.y1 - s.y0) * H).filter((v) => v > 2).sort((a, b) => a - b); // 16d: Nullhoehen ausnehmen
+  const mh = hoehen.length ? hoehen[Math.floor(hoehen.length / 2)] : 20;
   const boxen = (strokes || []).map((s) => {
     const p = s.p || []; if (!p.length) return null;
     let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
@@ -8059,8 +8059,9 @@ function RechenwegOverlay({ taskKey, aktiv, onRecognized }) {
         const bild = ocrSymbolBild(s, strokes, w, h);
         const logits = ocrLogits(bild);
         if (!logits) { chars.push(OCR_MOCK_ZEICHEN); continue; }
-        // 16c/16d: niedrige Konfidenz -> geometrischer Operator; sonst Klasse + l/1-Heuristik
-        const op = ocrConf(logits) < OCR_CONF_SCHWELLE ? ocrOperator(bild) : null;
+        // 16c/16d: niedrige Konfidenz ODER sehr breite flache Box (Aspekt > 3: typisch −/=) -> Operator; sonst Klasse + l/1-Heuristik
+        const aspektBox = ((s.x1 - s.x0) * w) / Math.max(1, (s.y1 - s.y0) * h);
+        const op = (ocrConf(logits) < OCR_CONF_SCHWELLE || aspektBox > 3) ? ocrOperator(bild) : null;
         chars.push(op || ocrHeuristik(m.classes[ocrTopK(logits, 1)[0].i], s));
         await new Promise((r) => setTimeout(r, 0)); // 16d: UI bleibt zwischen Symbolen responsiv
       }

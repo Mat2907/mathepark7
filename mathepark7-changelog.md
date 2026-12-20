@@ -291,10 +291,10 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
 - l/1-Heuristik kann ein echtes schmales „l“ zur „1“ machen – im Mathe-Kontext (Antworten meist Ziffern) gewollt; Feld bleibt editierbar.
 - Maus-gezeichnete Testfiguren sind grob (CNN lieferte Z/E/J für krakelige „2“) – reale Stift-Eingabe auf dem iPad ist sauberer; Ship-Gate CER-Messung auf echten Samples steht noch aus (16d).
 
-## Runde 16d – Schrifterkennung Stufe 4: Evaluierung auf echten EMNIST-Daten + Operatoren ( ) × % + Responsive-Yield – 20.12.2026 – Branch `feature/ocr-runde16a`
+## Runde 16d – Schrifterkennung Stufe 4: Evaluierung auf echten EMNIST-Daten + Operatoren ( ) × % + Responsive-Yield + Segmentierungs-Bugfix – 20.12.2026 – Branch `feature/ocr-runde16a`
 
 - Datei: `MathePark7_Lehrer-Edition-4.html`
-- **21.978.100 Bytes, md5 `d6b1b244ca20eaed81cefac6d796aa45`**
+- **21.978.393 Bytes, md5 `6ab9b575d3bef9edfa140dca31255664`**
 - Branch: `feature/ocr-runde16a` (Ausgangsstand = Runde 16c, md5 `5d0afb87…` – match Changelog).
 
 ### Was changed
@@ -309,16 +309,22 @@ und dem Ergebnis der kompletten Prüf-Suite (`python3 tools/pruefsuite.py`) eing
   bewusst: Punkt, −, =, +, Klammern, %, ×, /.
 - **Responsive-Yield:** „🔍 Erkennen" arbeitet die Symbole sequentiell mit `await setTimeout(0)` ab – UI bleibt
   zwischen Symbolen responsiv (Busy-⏳ ohnehin gesetzt).
-- `tools/logik_tests.py`: NEED + `ocrKomponenten`, Asserts für `(`, `)`, `%`, `×`, `/`, „1“-Strich ≠ Klammer –
-  weiterhin **9/9 Gruppen**.
+- `tools/logik_tests.py`: NEED + `ocrKomponenten`, Asserts für `(`, `)`, `%`, `×`, `/`, „1“-Strich ≠ Klammer,
+  Nullhoehen-Median-Bugfix – weiterhin **9/9 Gruppen**.
+- **Bugfixes (Smoke-Tests):** (1) Median der Symbolhöhen ließ waagerechte Striche (Höhe 0) auf 0 kippen →
+  „=“-Balken verschmolzen nicht; jetzt werden Nullhöhen ausgenommen (`inkSegmentiere` + `ocrTextFertig`).
+  (2) Sehr breite flache Symbole (Aspekt > 3, typisch `−`/`=`) laufen jetzt immer durch `ocrOperator`,
+  auch bei CNN-Konfidenz ≥ 0,5. Ergebnis live: „7 = 1“ gezeichnet → Antwortfeld **„7 = 1“**.
 
 ### Prüf-Suite (alle grün, Log `~/MathePark7-Ausgaben/runde-16d/pruefsuite-log.txt`)
 - round-trip byte-identisch; check2 67/596 + TDZ clean; farbaudit; didakt-ci; fig-audit; **logik 9/9**;
   **Kontrast AA hell+dunkel**; **babel OK, createElement 3777** (unverändert).
 
-### Smoke-Test (live, Log `~/MathePark7-Ausgaben/runde-16d/smoke-log.txt`)
-- „7“ (Maus) + „=“ + senkrechter Strich gezeichnet → Antwortfeld = `=^Z Z 1`-ähnlich: **„=“ als Operator live
-  erkannt, „1“ via l/1-Heuristik**; mausgezeichnete „7“ bleibt grob (Z) – erwartet. 0 unbekannte pageerrors.
+### Smoke-Test + Screenshots (live, Logs/Bilder `~/MathePark7-Ausgaben/runde-16d/`)
+- Nach den Bugfixes: „7 = 1“ gezeichnet → Klick „🔍 Erkennen“ → Antwortfeld = **„7 = 1“** (perfekt:
+  CNN für 7 und 1, Operator-Pfad für „=“). 0 unbekannte pageerrors.
+- Bilder: `runde-16d/bilder/1-aufgabenkarte-mit-toggle.png` (Toggle inaktiv), `2-overlay-aktiv-gezeichnet.png`
+  (Toolbar + Striche), `3-nach-erkannt-mit-antwortfeld.png` (Antwortfeld „7 = 1"), `4-karte-zoom-erkannt.png` (Zoom).
 
 ### Trade-offs (ehrlich)
 - 91,3 % Top-1 auf echten EMNIST-Daten; Restfehler sind bekannte Klassenpaare (I/1/L, O/0) – Abgleich

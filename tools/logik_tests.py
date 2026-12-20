@@ -139,6 +139,9 @@ const kreuz = mk((x,y)=> Math.abs(x-y)<1.2 || Math.abs(x-(27-y))<1.2);
 A('ocrOperator: × (beide Diagonalen)', ocrOperator(kreuz)==='×');
 A('ocrOperator: / bleibt /', ocrOperator(mk((x,y)=> x===23-y))==='/');
 A('ocrKomponenten: % hat 3 Komponenten', ocrKomponenten(prozent,28).length===3);
+// 16d Bugfix: Nullhoehen (waagerechte Striche) duerfen den Median nicht auf 0 ziehen
+const segM = inkSegmentiere([{p:[[0.45,0.56,0.5],[0.58,0.56,0.5]]},{p:[[0.45,0.61,0.5],[0.58,0.61,0.5]]},{p:[[0.14,0.45,0.5],[0.28,0.45,0.5]]},{p:[[0.16,0.45,0.5],[0.28,0.8,0.5]]},{p:[[0.8,0.42,0.5],[0.8,0.82,0.5]]}], 736, 195);
+A('inkSegmentiere: "="-Balken verschmelzen trotz Nullhoehen-Median', segM.length===3);
 return T;
 """
 
